@@ -7,10 +7,6 @@ venv/
 env/
 
 # Environment
-.env
-.env.local
-.env.*.local
-
 # Build
 .next/
 out/
