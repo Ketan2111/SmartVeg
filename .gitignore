@@ -7,6 +7,9 @@ venv/
 env/
 
 # Environment
+.env
+.env.*
+!.env.example
 # Build
 .next/
 out/
