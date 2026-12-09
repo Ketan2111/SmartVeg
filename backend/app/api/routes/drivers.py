@@ -1,6 +1,6 @@
 """Driver endpoints (administrator management + driver self view)."""
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import Session
 
 from app.core.deps import get_current_driver, require_roles
 from app.database.session import get_db
@@ -25,7 +25,7 @@ def list_drivers(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles(UserRole.ADMIN)),
 ):
-    query = db.query(Driver).options(joinedload(Driver.user), joinedload(Driver.vehicle))
+    query = db.query(Driver)
     total = query.count()
     rows = query.offset((page - 1) * page_size).limit(page_size).all()
     pages = (total + page_size - 1) // page_size

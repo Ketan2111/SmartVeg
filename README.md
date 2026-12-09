@@ -14,12 +14,12 @@ step of the lifecycle is tracked with timestamps and role-based permissions.
 | Layer | Technology |
 | --- | --- |
 | Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Framer Motion, Lucide, Recharts, React Leaflet, React Hook Form, Zod, Zustand |
-| Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, JWT (python-jose), Argon2 (passlib) |
-| Database | MySQL 8.0+ (automatic dev-only SQLite fallback) |
+| Backend | Python, FastAPI, Pydantic v2, PyMongo, JWT (python-jose), Argon2 (passlib) |
+| Database | MongoDB 7.0+ |
 | AI / ML | PyTorch, Torchvision, OpenCV, scikit-learn, Google OR-Tools, NumPy, Pandas |
 | Maps | React Leaflet + OpenStreetMap tiles + optional OSRM routing |
 | File storage | Cloudinary, with a local-disk fallback |
-| Deploy | Git / GitHub, Docker, Docker Compose, Vercel (frontend), Render (backend) |
+| Deploy | Git / GitHub, Docker, Docker Compose, Vercel (frontend and FastAPI backend) |
 
 ---
 
@@ -56,14 +56,14 @@ SmartVeg/
 │   ├── app/
 │   │   ├── api/routes/ # 68 REST endpoints across 17 routers
 │   │   ├── core/       # config, security, dependencies
-│   │   ├── models/     # SQLAlchemy models (13+ tables)
+│   │   ├── models/     # MongoDB document models and persistence helpers
 │   │   ├── schemas/    # Pydantic v2 schemas
 │   │   ├── services/   # business logic (workflow, analytics, serializers…)
 │   │   ├── routing/    # OR-Tools CVRP optimizer + OSRM client
 │   │   ├── ai/         # PyTorch image classifier (+ labelled demo mode)
 │   │   ├── main.py     # app entry point
 │   │   └── seed.py     # demonstration data seeder
-│   ├── alembic/        # migrations
+│   ├── pyproject.toml  # Vercel Python runtime entrypoint
 │   └── tests/          # pytest suite
 ├── frontend/           # Next.js application
 │   ├── app/            # (public) · (auth) · distributor · driver · facility · admin
@@ -71,7 +71,7 @@ SmartVeg/
 │   ├── services/       # typed API client
 │   ├── store/          # Zustand auth store
 │   └── types/          # shared TypeScript types
-├── docker-compose.yml  # mysql + backend + frontend
+├── docker-compose.yml  # MongoDB + backend + frontend
 ```
 
 ---
@@ -82,15 +82,15 @@ Requires Docker Desktop.
 
 Create a local `.env` in the repository root before starting Compose. Keep it
 out of source control and set a unique `JWT_SECRET_KEY`; backend setting names
-and defaults are documented in `backend/app/core/config.py`. Compose's database
-credentials are for local development only.
+and defaults are documented in `backend/app/core/config.py`. Compose's MongoDB
+service is for local development only.
 
 ```bash
 docker compose up --build
 ```
 
-Compose starts MySQL, waits for it to be healthy, runs Alembic migrations, seeds
-demonstration data and launches the API and the frontend.
+Compose starts MongoDB, waits for it to be healthy, seeds demonstration data and
+launches the API and the frontend.
 
 | Service | URL |
 | --- | --- |
@@ -111,21 +111,19 @@ python -m venv .venv
 .venv\Scripts\activate           # Windows  (source .venv/bin/activate on macOS/Linux)
 
 pip install -r requirements-dev.txt   # lightweight: no torch/ortools, AI runs in demo mode
-# or, for the full AI stack:
-# pip install -r requirements.txt
+# or, for the optional full AI stack:
+# pip install -r requirements-ml.txt
 
-alembic upgrade head
 python -m app.seed
 uvicorn app.main:app --reload
 ```
 
-The backend reads `.env` from the repository root. Create/edit it there if you
-need to override the defaults (for example `DATABASE_URL` or
-`JWT_SECRET_KEY`).
-
-MySQL is the primary database. If the server is unreachable **and**
-`ENVIRONMENT=development`, the app logs a warning and falls back to a local SQLite
-file (`smartveg_dev.db`) so the project stays runnable out of the box.
+The backend reads `.env` from the repository root. Set `MONGODB_URL` to your
+MongoDB connection string when it is not available at the local default
+`mongodb://localhost:27017/smartveg`. Set `MONGODB_DATABASE` to select a database
+name when the URI does not specify one. A database path in `MONGODB_URL` takes
+precedence. The backend requires MongoDB to be reachable at startup; it does not
+fall back to another database.
 
 ### Frontend
 
@@ -151,9 +149,11 @@ is documented in [`DEPLOYMENT.md`](DEPLOYMENT.md). Important settings include:
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | MySQL connection string |
+| `MONGODB_URL` | MongoDB connection string (default: `mongodb://localhost:27017/smartveg`) |
+| `MONGODB_DATABASE` | MongoDB database name (default: `smartveg`) |
 | `JWT_SECRET_KEY` | Token signing key — **change in production** |
 | `CORS_ORIGINS` | Comma-separated allowed frontend origins |
+| `CORS_ORIGIN_REGEX` | Optional anchored regex for Vercel preview frontend origins |
 | `STORAGE_BACKEND` | `local` or `cloudinary` |
 | `AI_MODEL_PATH` / `AI_DEMO_MODE` | Path to a trained model; demo mode when absent |
 | `OSRM_BASE_URL` | Optional routing server; falls back to simulated straight-line routing |
@@ -179,16 +179,25 @@ Password for **all** seeded accounts: `Password123!`
 
 Seeding is idempotent — it exits early if the database already has data.
 
+## Vercel preview and production
+
+The frontend and FastAPI backend are deployed as separate Vercel projects from
+this repository (`frontend` and `backend` root directories). The backend uses
+Vercel's Python runtime; MongoDB must be a remote Atlas deployment configured
+with `MONGODB_URL` and `MONGODB_DATABASE`. Set the frontend's
+`NEXT_PUBLIC_API_BASE_URL` to the deployed backend URL plus `/api`. See
+[`DEPLOYMENT.md`](DEPLOYMENT.md) for Atlas, Vercel preview, CORS, and storage
+setup. Deployed environments reject localhost database/API defaults.
+
 ---
 
 ## Testing
 
-Backend (uses an isolated SQLite database, no MySQL needed):
+Backend (uses an isolated MongoDB mock; no MongoDB service is needed):
 
 ```bash
 cd backend
 .venv\Scripts\python.exe -m pytest -q
-# 17 passed
 ```
 
 The suite covers authentication, role permissions and the full waste lifecycle

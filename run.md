@@ -35,7 +35,7 @@ environment; backend settings and defaults are in
 docker compose up --build
 ```
 
-Docker Compose starts MySQL, runs database migrations, seeds demo data, starts the backend, and starts the frontend.
+Docker Compose starts MongoDB, seeds demo data, starts the backend, and starts the frontend.
 
 3. Open the application:
 
@@ -99,7 +99,7 @@ pip install -r requirements-dev.txt
 For the full AI and route-optimization dependencies:
 
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements-ml.txt
 ```
 
 5. Ensure the repository-root `.env` exists:
@@ -111,20 +111,20 @@ if (-not (Test-Path ..\.env)) { New-Item -Path ..\.env -ItemType File }
 The backend reads settings from this repository-root file. Keep any existing
 settings and add or update only the values you need.
 
-For SQLite without MySQL, open `..\.env` from the backend folder and set:
-
-```env
-ENVIRONMENT=development
-DATABASE_URL=sqlite:///./smartveg_dev.db
-```
-
-For MySQL, set `DATABASE_URL` in the repository-root `.env` to your local MySQL
-connection string.
-
-6. Prepare the database:
+The backend uses MongoDB. For a local MongoDB server, start the Compose database
+from the repository root:
 
 ```powershell
-alembic upgrade head
+docker compose up -d mongo
+```
+
+The default connection is `mongodb://localhost:27017/smartveg`. Override it by
+setting `MONGODB_URL` (and optionally `MONGODB_DATABASE`) in the repository-root
+`.env`.
+
+6. Seed demonstration data (optional):
+
+```powershell
 python -m app.seed
 ```
 
@@ -218,3 +218,27 @@ Frontend production build:
 npm run build
 npm start
 ```
+
+## 8. Deploy a Vercel Preview
+
+The preview environment uses remote services; it must not use the local
+`localhost` API or MongoDB defaults.
+
+1. Create a MongoDB Atlas preview database and a restricted database user.
+   Store the Atlas URI in Vercel as `MONGODB_URL` (not in source control), and
+   set `MONGODB_DATABASE=smartveg_preview`.
+2. Create a Vercel backend project from this repository with root directory
+   `backend`. Set preview environment variables including `ENVIRONMENT=preview`,
+   `MONGODB_URL`, `MONGODB_DATABASE`, a unique `JWT_SECRET_KEY`,
+   `STORAGE_BACKEND=cloudinary`, Cloudinary credentials, and the frontend
+   origins in `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`.
+3. Create a Vercel frontend project with root directory `frontend`. Set its
+   Preview `NEXT_PUBLIC_API_BASE_URL` to the backend preview URL ending in
+   `/api`, and its Production value to the backend production URL ending in
+   `/api`.
+4. Deploy both projects and verify the backend's `/health`, the frontend login,
+   and image upload. Configure production variables and a separate Atlas
+   database before promoting to production.
+
+See `DEPLOYMENT.md` for exact Vercel project settings, Atlas network access,
+preview CORS, and serverless storage constraints.

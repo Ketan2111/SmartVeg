@@ -1,12 +1,8 @@
-"""Analytics computed directly from the database (no hardcoded numbers).
-
-Time-series aggregation is performed in Python so the same code runs on
-MySQL and on the SQLite development fallback.
-"""
+"""Analytics computed directly from MongoDB (no hardcoded numbers)."""
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.models.collection import Collection
 from app.models.distributor import Distributor

@@ -1,6 +1,6 @@
 """Analytics endpoints."""
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.deps import get_current_distributor, get_current_user
 from app.database.session import get_db

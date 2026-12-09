@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import Session
 
 from app.core.deps import require_roles
 from app.database.session import get_db
@@ -23,7 +23,7 @@ REPORT_TYPES = {"collections", "waste", "vehicles", "processing", "environment"}
 
 
 def _collections_rows(db: Session):
-    rows = db.query(Collection).options(joinedload(Collection.request)).all()
+    rows = db.query(Collection).all()
     data = [["collection_id", "request_number", "vehicle_id", "actual_weight_kg", "status", "pickup_time", "delivery_time"]]
     for c in rows:
         data.append([

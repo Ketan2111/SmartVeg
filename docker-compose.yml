@@ -1,19 +1,14 @@
 services:
-  mysql:
-    image: mysql:8.0
-    container_name: smartveg-mysql
+  mongo:
+    image: mongo:7
+    container_name: smartveg-mongodb
     restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: smartveg
-      MYSQL_USER: smartveg
-      MYSQL_PASSWORD: smartveg
     ports:
-      - "3306:3306"
+      - "127.0.0.1:27017:27017"
     volumes:
-      - smartveg_mysql:/var/lib/mysql
+      - smartveg_mongodb:/data/db
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -25,18 +20,19 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: mysql+pymysql://smartveg:smartveg@mysql:3306/smartveg
+      ENVIRONMENT: development
+      MONGODB_URL: mongodb://mongo:27017/smartveg
+      MONGODB_DATABASE: smartveg
     ports:
       - "8000:8000"
     depends_on:
-      mysql:
+      mongo:
         condition: service_healthy
     volumes:
       - ./backend:/app
       - smartveg_storage:/app/storage
     command: >
-      sh -c "alembic upgrade head &&
-             python -m app.seed &&
+      sh -c "python -m app.seed &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   frontend:
@@ -51,5 +47,5 @@ services:
       - backend
 
 volumes:
-  smartveg_mysql:
+  smartveg_mongodb:
   smartveg_storage:

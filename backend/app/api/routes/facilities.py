@@ -1,6 +1,6 @@
 """Facility endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import Session
 
 from app.core.deps import get_current_user, require_roles
 from app.database.session import get_db
@@ -73,7 +73,6 @@ def incoming_batches(
 ):
     batches = (
         db.query(Batch)
-        .options(joinedload(Batch.vehicle), joinedload(Batch.facility))
         .filter(Batch.facility_id == facility_id)
         .order_by(Batch.created_at.desc())
         .all()

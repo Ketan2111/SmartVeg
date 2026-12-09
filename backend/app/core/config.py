@@ -1,9 +1,11 @@
 """Application configuration loaded from environment variables."""
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Annotated, List
+from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -17,12 +19,17 @@ class Settings(BaseSettings):
     )
 
     APP_NAME: str = "SmartVeg API"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = Field(
+        default_factory=lambda: os.getenv("VERCEL_ENV")
+        or ("preview" if os.getenv("VERCEL") else "development")
+    )
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api"
 
     # Database
-    DATABASE_URL: str = "mysql+pymysql://smartveg:smartveg@localhost:3306/smartveg"
+    MONGODB_URL: str = "mongodb://localhost:27017/smartveg"
+    MONGODB_DATABASE: str = "smartveg"
+    MONGODB_TEST_MODE: bool = False
 
     # Auth
     JWT_SECRET_KEY: str = "change-me-in-production"
@@ -48,6 +55,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
+    CORS_ORIGIN_REGEX: str = ""
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -55,6 +63,24 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @model_validator(mode="after")
+    def _validate_deployed_settings(self):
+        if self.ENVIRONMENT.lower() not in {"preview", "production"}:
+            return self
+
+        hostname = urlsplit(self.MONGODB_URL).hostname
+        if not hostname or hostname.lower() in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("MONGODB_URL must point to remote MongoDB in deployed environments")
+        if self.JWT_SECRET_KEY == "change-me-in-production":
+            raise ValueError("JWT_SECRET_KEY must be configured in deployed environments")
+        if any("localhost" in origin or "127.0.0.1" in origin for origin in self.CORS_ORIGINS):
+            raise ValueError("CORS_ORIGINS must contain deployed frontend origins")
+        if not self.CORS_ORIGINS and not self.CORS_ORIGIN_REGEX:
+            raise ValueError("Configure CORS_ORIGINS or CORS_ORIGIN_REGEX for deployed frontend")
+        if self.STORAGE_BACKEND == "local":
+            raise ValueError("Use persistent or cloud storage in deployed environments")
+        return self
 
     # Storage
     STORAGE_BACKEND: str = "local"  # local | cloudinary

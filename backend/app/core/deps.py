@@ -4,7 +4,7 @@ from typing import Iterable
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.security import ACCESS_TOKEN_TYPE, decode_token
 from app.database.session import get_db

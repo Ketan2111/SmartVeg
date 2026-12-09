@@ -7,11 +7,20 @@ import {
 import type { TokenPair } from "@/types";
 
 const defaultApiBase =
-  typeof window === "undefined"
-    ? "http://localhost:8000/api"
-    : `${window.location.protocol}//${window.location.hostname}:8000/api`;
+  process.env.NODE_ENV === "development"
+    ? typeof window === "undefined"
+      ? "http://localhost:8000/api"
+      : `${window.location.protocol}//${window.location.hostname}:8000/api`
+    : "";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || defaultApiBase;
+
+function getApiBase(): string {
+  if (!API_BASE) {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL must be configured for deployed builds.");
+  }
+  return API_BASE;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -48,7 +57,7 @@ async function refreshAccessToken(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const response = await fetch(`${API_BASE}/auth/refresh`, {
+        const response = await fetch(`${getApiBase()}/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refresh_token: refresh }),
@@ -86,7 +95,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (token) finalHeaders["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${getApiBase()}${path}`, {
     method,
     headers: finalHeaders,
     body:
@@ -136,7 +145,7 @@ export const api = {
 
 export async function downloadFile(path: string, filename: string) {
   const token = getAccessToken();
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${getApiBase()}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) throw await parseError(response);

@@ -1,157 +1,121 @@
-# SmartVeg production deployment
+# SmartVeg Vercel preview and production
 
-This guide deploys the frontend to Vercel, the FastAPI backend to Render, and
-the database to a managed MySQL 8 service. The same requirements apply if you
-choose equivalent providers.
+The frontend and FastAPI backend are separate Vercel projects in this
+repository. MongoDB is remote MongoDB Atlas; deployed services must not use the
+local MongoDB or API defaults.
 
-> The repository's Docker Compose file is intended for local development: it
-> includes development credentials, publishes the database port, mounts source
-> code into the backend, and runs demo seeding at startup. Do not expose that
-> configuration as-is to the internet.
+The Docker Compose setup is for local development only. It publishes MongoDB,
+mounts source code, and seeds public demo accounts. Do not expose it to the
+internet.
 
-## 1. Prepare production settings
+## 1. Create remote Atlas databases
 
-Before deploying, choose the final frontend and API hostnames, for example
-`https://app.example.com` and `https://api.example.com`. Use HTTPS for both.
+1. Create an Atlas cluster and separate preview and production databases (or
+   separate clusters). Use separate, least-privilege database users for preview
+   and production.
+2. Configure Atlas Network Access for the Vercel backend. Prefer Vercel static
+   egress, VPC peering, or a private endpoint when available. Serverless preview
+   egress is not necessarily a fixed IP; avoid a broad `0.0.0.0/0` rule where
+   possible. If a temporary broad rule is unavoidable, use strong unique
+   credentials, database-scoped roles, TLS, and rotate/restrict it before
+   production.
+3. Copy the Atlas connection URI into Vercel as the secret environment variable
+   `MONGODB_URL`. Do not put the URI in `.env`, source control, build logs, or
+   `NEXT_PUBLIC_*` variables. URL-encode special characters in credentials.
+4. Put the intended database name in the Atlas URI path, or configure
+   `MONGODB_DATABASE` separately for preview and production (it is the fallback
+   when the URI has no database path).
 
-Generate a unique JWT key and store it in your hosting provider's secret manager,
-not in the repository:
+The local default `mongodb://localhost:27017/smartveg` is only for local
+development. Preview/production settings reject localhost MongoDB URLs.
 
-```powershell
-python -c "import secrets; print(secrets.token_hex(64))"
-```
+## 2. Deploy the FastAPI backend to Vercel
 
-Do not use the example `.env` values in production. Configure any credentials
-that have previously been committed to the repository as new secrets and rotate
-them with their providers.
+1. Import the repository as a Vercel project and set **Root Directory** to
+   `backend`. Use the **Other** framework preset. Vercel detects the FastAPI
+   application from `pyproject.toml` (`app.main:app`); the file also constrains
+   the runtime to Python 3.11.
+2. Use the default install/build settings. `requirements.txt` contains the
+   lightweight serverless runtime dependencies. The optional PyTorch,
+   OpenCV, and OR-Tools stack is in `requirements-ml.txt` and should not be
+   installed in the Vercel function bundle.
+3. Set Preview and Production environment variables in the Vercel dashboard.
+   Keep secret values scoped separately:
 
-## 2. Create the production MySQL database
+   | Variable | Preview | Production |
+   | --- | --- | --- |
+   | `ENVIRONMENT` | `preview` | `production` |
+   | `MONGODB_URL` | Atlas preview URI | Atlas production URI |
+   | `MONGODB_DATABASE` | Preview database name | Production database name |
+   | `JWT_SECRET_KEY` | Unique preview secret | Different production secret |
+   | `DEBUG` | `false` | `false` |
+   | `API_V1_PREFIX` | `/api` | `/api` |
+   | `CORS_ORIGINS` | Exact production frontend origin | Exact production frontend origin |
+   | `CORS_ORIGIN_REGEX` | Anchored regex for this frontend's Vercel preview URLs | Optional |
+   | `STORAGE_BACKEND` | `cloudinary` | `cloudinary` |
+   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Preview storage credentials | Production storage credentials |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | Preview email service (optional) | Production email service |
+   | `SMTP_STARTTLS` | `true` when required by the provider | `true` when required by the provider |
 
-1. Provision a managed **MySQL 8.0+** database. Do not use SQLite for production.
-2. Create a dedicated database and application user. Grant that user access only
-   to the SmartVeg database; do not use the database administrator account for
-   the application.
-3. Restrict database network access to the backend service (private networking
-   where available, otherwise the provider's IP allowlist). Do not expose port
-   `3306` publicly.
-4. Record the database host, port, database name, username, and password. Add
-   the connection string to the backend as `DATABASE_URL`:
-
-   ```text
-   mysql+pymysql://<user>:<password>@<host>:<port>/<database>
-   ```
-
-   URL-encode special characters in the username or password. Follow the
-   database provider's instructions if its connection requires TLS or a
-   provider-specific connection string.
-5. Enable automated backups and confirm the provider's retention and restore
-   process before going live.
-
-## 3. Deploy the FastAPI backend
-
-Create a web service from the repository in Render (or an equivalent Python
-host):
-
-1. Select the repository and production branch. Set the **Root Directory** to
-   `backend` and use Python 3.11 or a version supported by the project.
-2. Set the build command to:
-
-   ```text
-   pip install -r requirements.txt
-   ```
-
-3. Set the pre-deploy/release command to run database migrations:
+   Example preview origin regex (replace the project slug if needed):
 
    ```text
-   alembic upgrade head
+   ^https://smartveg-frontend(?:-git-[a-z0-9-]+)?-[a-z0-9-]+\.vercel\.app$
    ```
 
-   Run migrations once per release, after taking a database backup. Do not run
-   them independently on every application worker.
-4. Set the start command to:
+   CORS origins are checked at startup; a missing remote MongoDB URI, default
+   JWT secret, localhost origin, or local-only storage setting prevents a
+   deployed environment from starting.
+4. Deploy the backend and note its Vercel URL. Confirm
+   `https://<backend-preview-host>/health` returns
+   `{"status":"healthy","database":"mongodb"}`.
 
-   ```text
-   uvicorn app.main:app --host 0.0.0.0 --port $PORT
-   ```
+Vercel runs FastAPI as a Python Function. The synchronous PyMongo client is
+created once per warm function instance and reused across requests. Functions
+are ephemeral: local disk is not persistent, so use Cloudinary (or another
+remote object store) for uploads. Keep the optional ML stack out of this
+serverless deployment; AI uses its labelled demo mode unless you choose a
+separate compatible ML hosting target.
 
-   Configure the platform's health-check path as `/health`.
-5. Add these backend environment variables in the host's dashboard. Use the
-   actual production values; do not commit them to `.env` or source control.
+## 3. Deploy the Next.js frontend to Vercel
 
-   | Variable | Production value |
-   | --- | --- |
-   | `ENVIRONMENT` | `production` |
-   | `DEBUG` | `false` |
-   | `API_V1_PREFIX` | `/api` |
-   | `DATABASE_URL` | Managed MySQL connection string from step 2 |
-   | `JWT_SECRET_KEY` | Newly generated secret from step 1 |
-   | `JWT_ALGORITHM` | `HS256` |
-   | `CORS_ORIGINS` | Exact frontend origin, e.g. `https://app.example.com` |
-   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | Credentials for a production email service; required for email OTP outside development |
-   | `SMTP_STARTTLS` | `true` when required by the email provider |
-   | `STORAGE_BACKEND` | `cloudinary` for hosted uploads |
-   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Values from your Cloudinary account |
-   | `AI_DEMO_MODE` | `true` unless you have deployed a trained model |
-   | `OSRM_BASE_URL` | Optional routing service URL; configure only if needed |
+1. Create a second Vercel project from the same repository with **Root
+   Directory** set to `frontend` and the Next.js preset.
+2. Set `NEXT_PUBLIC_API_BASE_URL` for both Vercel environments. It is a public
+   URL, not a secret:
+   - Preview: `https://<backend-preview-host>/api`
+   - Production: `https://<backend-production-host>/api`
+3. Use a stable backend preview branch URL/domain for the frontend's Preview
+   environment. For example, deploy a `preview` branch in the backend project
+   and use that branch's Vercel URL for frontend previews. Set the matching
+   backend preview origin regex above. Production frontend builds must use the
+   production backend URL.
+4. Redeploy after changing `NEXT_PUBLIC_API_BASE_URL`; Next.js bundles this
+   value at build time. The frontend intentionally has no localhost API
+   fallback outside local development.
 
-   If using local file storage instead of Cloudinary, attach persistent storage
-   to the backend and configure `LOCAL_STORAGE_DIR` and
-   `PUBLIC_STORAGE_BASE_URL` to match the mounted directory and public API
-   hostname. Ephemeral application filesystems are not suitable for uploads.
-6. Deploy the service and confirm its `/health` endpoint responds over HTTPS.
-   Check backend logs for database connection, migration, and startup errors
-   before proceeding.
+## 4. Preview data and verification
 
-Do **not** run `python -m app.seed` in production. It creates demonstration
-accounts and records with publicly documented demo passwords. Create real
-administrative accounts through the application's supported account flow.
+For administrator workflows, seed the preview Atlas database once from a
+trusted machine with the preview `MONGODB_URL` and `MONGODB_DATABASE` set in
+its environment, then run `python -m app.seed` from `backend`. Never seed
+production. Demo accounts use the documented demo password, so keep seeded
+preview data isolated from production.
 
-## 4. Deploy the Next.js frontend
+Verify the backend `/health`, frontend login, CORS preflight, one API request,
+and upload persistence. Email OTP requires valid SMTP credentials; OAuth
+requires the provider credentials and redirect URLs to be configured separately.
 
-1. Import the repository into Vercel (or an equivalent Next.js host).
-2. Set the project **Root Directory** to `frontend` and use the Next.js build
-   preset. Install and build with the repository's npm scripts
-   (`npm install` and `npm run build`).
-3. Set the frontend environment variable:
+## 5. Vercel and Atlas constraints
 
-   ```text
-   NEXT_PUBLIC_API_BASE_URL=https://api.example.com/api
-   ```
-
-   Replace the example hostname with the deployed backend URL. This value is
-   bundled into the frontend at build time, so redeploy after changing it.
-4. Deploy and verify the site loads over HTTPS and can reach the API.
-
-If OAuth providers are enabled, configure their production client credentials
-as backend secrets and update their authorized callback/redirect URLs to the
-production frontend URL. Do not reuse development OAuth credentials.
-
-## 5. Connect domains and verify the deployment
-
-1. Configure DNS and TLS certificates for the frontend and backend hostnames.
-2. Set `CORS_ORIGINS` on the backend to the exact frontend origin, with no
-   trailing slash. If you have preview deployments, add only the specific
-   trusted origins they need.
-3. Redeploy the backend after changing its environment. Then redeploy the
-   frontend if its API URL changed.
-4. Verify:
-   - `https://api.example.com/health` returns a healthy response.
-   - `https://api.example.com/docs` is reachable if API documentation is
-     intentionally enabled for your deployment.
-   - The frontend loads, authentication works, and browser network requests go
-     to the HTTPS API hostname (not `localhost`).
-   - Uploads remain available after a backend restart if uploads are enabled.
-   - Email OTP delivery works if that flow is enabled.
-5. Create or verify a real administrator account, then test one representative
-   workflow with non-demo data.
-
-## 6. Ongoing operations
-
-- Keep database backups and test a restore procedure. Back up uploaded files
-  separately if using local persistent storage.
-- Apply Alembic migrations during releases, after a backup; review migration
-  compatibility before rolling back application code.
-- Rotate secrets through provider dashboards and redeploy affected services.
-- Monitor backend logs, health checks, database capacity, and storage usage.
-- Never run `docker compose down -v` against a deployment whose Docker volumes
-  contain data; that command removes the volumes.
+- Vercel's request-size, function-duration, and bundle-size limits apply.
+  Keep uploads within the platform's current request limit and send them to
+  Cloudinary; use a separate service for large uploads, long jobs, or full ML.
+- Vercel function filesystems are ephemeral and should not be used for durable
+  uploads or database state.
+- Atlas must accept connections from the deployed function. Preview and
+  production need independently scoped database credentials and data.
+- Configure the exact frontend preview/production origins; do not use an
+  unrestricted CORS wildcard with credentials.
+- Keep backups and test restore procedures. Rotate secrets through Vercel and
+  Atlas dashboards without committing or printing them.

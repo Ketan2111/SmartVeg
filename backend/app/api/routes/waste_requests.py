@@ -1,7 +1,7 @@
 """Waste request endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import or_, select
+from app.database.session import Session
 
 from app.core.deps import get_current_distributor, get_current_user, require_roles
 from app.database.session import get_db
@@ -27,17 +27,7 @@ router = APIRouter(prefix="/waste-requests", tags=["Waste Requests"])
 
 
 def _load(db: Session, request_id: int) -> WasteRequest:
-    request = (
-        db.query(WasteRequest)
-        .options(
-            joinedload(WasteRequest.distributor).joinedload(Distributor.user),
-            joinedload(WasteRequest.distributor).joinedload(Distributor.market),
-            joinedload(WasteRequest.collections).joinedload(Collection.batch),
-            joinedload(WasteRequest.history),
-        )
-        .filter(WasteRequest.id == request_id)
-        .first()
-    )
+    request = db.query(WasteRequest).filter(WasteRequest.id == request_id).first()
     if not request:
         raise HTTPException(status_code=404, detail="Waste request not found")
     return request
@@ -94,11 +84,7 @@ def list_requests(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = db.query(WasteRequest).options(
-        joinedload(WasteRequest.distributor).joinedload(Distributor.user),
-        joinedload(WasteRequest.distributor).joinedload(Distributor.market),
-        joinedload(WasteRequest.collections).joinedload(Collection.batch),
-    )
+    query = db.query(WasteRequest)
 
     # Role-based scoping
     if current_user.role == UserRole.DISTRIBUTOR:
@@ -159,7 +145,7 @@ def get_request(
     elif current_user.role == UserRole.DRIVER:
         driver = db.query(Driver).filter(Driver.user_id == current_user.id).first()
         assigned = (
-            db.query(Collection.id)
+            db.query(Collection)
             .filter(
                 Collection.request_id == request.id,
                 Collection.driver_id == (driver.id if driver else -1),
@@ -222,7 +208,7 @@ def change_status(
     if current_user.role == UserRole.DRIVER:
         driver = db.query(Driver).filter(Driver.user_id == current_user.id).first()
         assigned = (
-            db.query(Collection.id)
+            db.query(Collection)
             .filter(
                 Collection.request_id == request.id,
                 Collection.driver_id == (driver.id if driver else -1),

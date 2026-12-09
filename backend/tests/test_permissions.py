@@ -52,12 +52,8 @@ def test_driver_cannot_verify_requests(client, driver_headers):
 def test_driver_only_sees_their_own_routes(client, driver_headers):
     db = SessionLocal()
     try:
-        driver = (
-            db.query(Driver)
-            .join(User)
-            .filter(User.email == "driver@test.dev")
-            .first()
-        )
+        user = db.query(User).filter(User.email == "driver@test.dev").first()
+        driver = db.query(Driver).filter(Driver.user_id == user.id).first()
         own_route = RouteAssignment(
             vehicle_id=driver.vehicle_id,
             driver_id=driver.id,

@@ -1,7 +1,7 @@
 """Distributor endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from app.database.session import or_
+from app.database.session import Session
 
 from app.core.deps import get_current_distributor, require_roles
 from app.database.session import get_db
@@ -24,11 +24,17 @@ def list_distributors(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles(UserRole.ADMIN)),
 ):
-    query = db.query(Distributor).join(User, Distributor.user_id == User.id)
+    query = db.query(Distributor)
     if search:
         like = f"%{search}%"
+        matching_users = db.query(User).filter(
+            or_(User.name.ilike(like), User.email.ilike(like))
+        ).all()
         query = query.filter(
-            or_(User.name.ilike(like), User.email.ilike(like), Distributor.stall_number.ilike(like))
+            or_(
+                Distributor.user_id.in_([user.id for user in matching_users]),
+                Distributor.stall_number.ilike(like),
+            )
         )
     total = query.count()
     rows = query.offset((page - 1) * page_size).limit(page_size).all()

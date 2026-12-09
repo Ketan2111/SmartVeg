@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import HTTPException, status as http_status
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import Session
 
 from app.models.batch import Batch
 from app.models.collection import Collection
@@ -17,15 +17,16 @@ from app.utils.ids import generate_batch_number
 
 def _vehicle_load(db: Session, vehicle_id: int) -> float:
     """Sum of estimated weights still assigned to a vehicle (not yet collected)."""
-    rows = (
-        db.query(WasteRequest)
-        .join(Collection, Collection.request_id == WasteRequest.id)
+    collection_rows = (
+        db.query(Collection)
         .filter(
             Collection.vehicle_id == vehicle_id,
             Collection.status == CollectionStatus.PENDING,
         )
         .all()
     )
+    request_ids = [collection.request_id for collection in collection_rows]
+    rows = db.query(WasteRequest).filter(WasteRequest.id.in_(request_ids)).all()
     return sum(float(r.estimated_weight) for r in rows)
 
 
@@ -43,12 +44,7 @@ def assign_requests(
     if vehicle.availability_status in {VehicleStatus.MAINTENANCE, VehicleStatus.INACTIVE}:
         raise HTTPException(status_code=400, detail="Vehicle is not available for assignment")
 
-    requests = (
-        db.query(WasteRequest)
-        .options(joinedload(WasteRequest.collections))
-        .filter(WasteRequest.id.in_(request_ids))
-        .all()
-    )
+    requests = db.query(WasteRequest).filter(WasteRequest.id.in_(request_ids)).all()
     if len(requests) != len(set(request_ids)):
         raise HTTPException(status_code=404, detail="One or more requests were not found")
 
@@ -121,12 +117,9 @@ def assign_requests(
 
 
 def _batch_estimated_total(db: Session, batch_id: int) -> float:
-    rows = (
-        db.query(WasteRequest)
-        .join(Collection, Collection.request_id == WasteRequest.id)
-        .filter(Collection.batch_id == batch_id)
-        .all()
-    )
+    collection_rows = db.query(Collection).filter(Collection.batch_id == batch_id).all()
+    request_ids = [collection.request_id for collection in collection_rows]
+    rows = db.query(WasteRequest).filter(WasteRequest.id.in_(request_ids)).all()
     return sum(float(r.estimated_weight) for r in rows)
 
 

@@ -2,7 +2,7 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.deps import get_current_user, require_roles
 from app.database.session import get_db

@@ -1,26 +1,34 @@
-"""Import all models so that SQLAlchemy metadata is fully populated."""
-from app.database.session import Base  # noqa: F401
-from app.models.audit_log import AuditLog  # noqa: F401
-from app.models.batch import Batch  # noqa: F401
-from app.models.collection import Collection  # noqa: F401
-from app.models.distributor import Distributor  # noqa: F401
-from app.models.driver import Driver  # noqa: F401
-from app.models.email_verification import EmailVerification  # noqa: F401
-from app.models.enums import (  # noqa: F401
-    BatchStatus,
-    CollectionStatus,
-    ProcessingMethod,
-    RequestStatus,
-    UserRole,
-    VehicleStatus,
-    WasteCondition,
+"""Import model classes so relationship resolution and indexes are registered."""
+from app.models.audit_log import AuditLog
+from app.models.batch import Batch
+from app.models.collection import Collection
+from app.models.distributor import Distributor
+from app.models.driver import Driver
+from app.models.email_verification import EmailVerification
+from app.models.facility import Facility
+from app.models.market import Market
+from app.models.notification import Notification
+from app.models.processing import ProcessingRecord
+from app.models.route_assignment import RouteAssignment
+from app.models.status_history import RequestStatusHistory
+from app.models.user import User
+from app.models.vehicle import Vehicle
+from app.models.waste_request import WasteRequest
+
+MODELS = (
+    AuditLog,
+    Batch,
+    Collection,
+    Distributor,
+    Driver,
+    EmailVerification,
+    Facility,
+    Market,
+    Notification,
+    ProcessingRecord,
+    RouteAssignment,
+    RequestStatusHistory,
+    User,
+    Vehicle,
+    WasteRequest,
 )
-from app.models.facility import Facility  # noqa: F401
-from app.models.market import Market  # noqa: F401
-from app.models.notification import Notification  # noqa: F401
-from app.models.processing import ProcessingRecord  # noqa: F401
-from app.models.route_assignment import RouteAssignment  # noqa: F401
-from app.models.status_history import RequestStatusHistory  # noqa: F401
-from app.models.user import User  # noqa: F401
-from app.models.vehicle import Vehicle  # noqa: F401
-from app.models.waste_request import WasteRequest  # noqa: F401

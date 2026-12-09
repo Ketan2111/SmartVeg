@@ -9,7 +9,7 @@ SmartVeg is an AI-powered vegetable-market waste management platform that connec
 
 The application must help users register vegetable waste, classify it using AI-assisted image recognition, organize collection requests, assign vehicles, optimize collection routes, track waste batches, record facility processing, and generate environmental impact reports.
 
-Build a fully functional application with a modern frontend, working backend APIs, MySQL database integration, authentication, role-based permissions, and AI/ML integration.
+Build a fully functional application with a modern frontend, working backend APIs, MongoDB integration, authentication, role-based permissions, and AI/ML integration.
 
 Do not create only a static UI or a frontend prototype.
 
@@ -42,24 +42,23 @@ Use reusable components, layouts, custom hooks, and a clean folder structure.
 - Python
 - FastAPI
 - Pydantic
-- SQLAlchemy
-- Alembic
+- PyMongo
 - JWT authentication
 - Argon2 password hashing
 
 The backend must expose REST APIs for all major application operations.
 
-Use FastAPI as the central backend API connecting the frontend, MySQL database, AI services, route optimization services, and external integrations.
+Use FastAPI as the central backend API connecting the frontend, MongoDB, AI services, route optimization services, and external integrations.
 
 ## Database
 
-Use MySQL 8.0 or later.
+Use MongoDB Atlas for deployed environments and MongoDB for local development.
 
-Use SQLAlchemy ORM for database operations and Alembic for database migrations.
+Use PyMongo for database operations and store data in MongoDB collections.
 
-Do not use PostgreSQL or MongoDB.
+Configure the connection through `MONGODB_URL`; never commit database credentials.
 
-Store all structured application data in MySQL.
+Store all structured application data in MongoDB.
 
 ## AI and Machine Learning
 
@@ -87,7 +86,7 @@ Use simulated vehicle coordinates for the initial demonstration if live GPS inte
 
 Use Cloudinary for vegetable images and collection proof photos.
 
-Store the image URLs and metadata in MySQL.
+Store image URLs and metadata in MongoDB.
 
 If Cloudinary credentials are unavailable, provide a configurable local development storage option.
 
@@ -98,8 +97,8 @@ If Cloudinary credentials are unavailable, provide a configurable local developm
 - Docker
 - Docker Compose
 - Vercel for frontend deployment
-- Render for backend deployment
-- MySQL for the database
+- Vercel for backend deployment
+- MongoDB Atlas for the deployed database
 - Postman for API testing
 
 ---
@@ -381,7 +380,7 @@ After submission:
 - Upload the image.
 - Call the backend API.
 - Run AI classification if enabled.
-- Save the request in MySQL.
+- Save the request in MongoDB.
 - Display the request ID.
 - Show a success message.
 - Update the dashboard.
@@ -711,9 +710,9 @@ Do not allow users to skip mandatory workflow stages.
 
 # 13. DATABASE DESIGN
 
-Create a normalized MySQL database.
+Design MongoDB collections for users, distributors, drivers, markets, waste requests, collections, batches, vehicles, facilities, processing records, notifications, and audit history.
 
-Use SQLAlchemy models and Alembic migrations.
+Use typed MongoDB document models and PyMongo data access.
 
 Implement the following tables:
 
@@ -1122,7 +1121,6 @@ smartveg/
 │   │   ├── utils/
 │   │   └── main.py
 │   │
-│   ├── alembic/
 │   ├── tests/
 │   ├── requirements.txt
 │   └── Dockerfile
@@ -1147,9 +1145,8 @@ Do not attempt to implement everything simultaneously.
 
 - Initialize the Next.js frontend.
 - Initialize the FastAPI backend.
-- Configure MySQL.
-- Configure SQLAlchemy.
-- Set up Alembic.
+- Configure MongoDB Atlas and `MONGODB_URL`.
+- Configure PyMongo data access.
 - Create environment variables.
 - Configure frontend-backend communication.
 
@@ -1279,9 +1276,8 @@ The final project must include:
 
 1. Complete responsive Next.js frontend.
 2. Complete FastAPI backend.
-3. MySQL database integration.
-4. SQLAlchemy models.
-5. Alembic migrations.
+3. MongoDB database integration.
+4. MongoDB document models and indexes.
 6. Authentication and role-based permissions.
 7. Distributor dashboard.
 8. Driver dashboard.
@@ -1310,7 +1306,7 @@ Follow these rules throughout development:
 
 1. Build the actual application, not just a design mockup.
 2. Use the specified technology stack.
-3. Use MySQL as the primary database.
+3. Use MongoDB Atlas as the deployed database and configure it through environment variables.
 4. Connect every major frontend feature to a real backend API.
 5. Use reusable React components.
 6. Keep business logic in the FastAPI backend.

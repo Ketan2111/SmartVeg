@@ -1,7 +1,7 @@
 """Notification creation helpers."""
 from typing import Optional
 
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.models.enums import NotificationType
 from app.models.notification import Notification

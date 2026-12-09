@@ -9,12 +9,12 @@ have realistic content. All data is fictional and generated deterministically.
 import random
 from datetime import datetime, timedelta
 
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.config import settings
 from app.core.security import hash_password
 from app.database import base  # noqa: F401
-from app.database.session import Base, SessionLocal, engine
+from app.database.session import SessionLocal, ensure_indexes
 from app.models.batch import Batch
 from app.models.collection import Collection
 from app.models.distributor import Distributor
@@ -374,7 +374,7 @@ def create_notifications(db: Session, admin_user, distributors):
 
 
 def seed() -> None:
-    Base.metadata.create_all(bind=engine)
+    ensure_indexes()
     db = SessionLocal()
     try:
         markets = create_markets(db)

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from jose import JWTError
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.deps import get_current_user
 from app.core.security import (

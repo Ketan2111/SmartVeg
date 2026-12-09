@@ -1,7 +1,7 @@
 """User administration endpoints (administrator only)."""
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from app.database.session import or_
+from app.database.session import Session
 
 from app.core.deps import require_roles
 from app.core.security import hash_password

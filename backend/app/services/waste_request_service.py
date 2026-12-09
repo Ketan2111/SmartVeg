@@ -6,7 +6,7 @@ in the status history table. Mandatory workflow stages cannot be skipped.
 from typing import Optional
 
 from fastapi import HTTPException, status as http_status
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.models.enums import ALLOWED_TRANSITIONS, RequestStatus
 from app.models.status_history import RequestStatusHistory

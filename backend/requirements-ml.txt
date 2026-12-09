@@ -1,0 +1,9 @@
+# Optional large AI and optimization stack for non-serverless deployments.
+-r requirements.txt
+numpy==1.26.4
+pandas==2.2.3
+scikit-learn==1.5.2
+torch==2.5.1
+torchvision==0.20.1
+opencv-python-headless==4.10.0.84
+ortools==9.11.4210

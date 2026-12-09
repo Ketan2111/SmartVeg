@@ -1,6 +1,6 @@
 """Audit log endpoints (administrator only)."""
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from app.database.session import Session
 
 from app.core.deps import require_roles
 from app.database.session import get_db

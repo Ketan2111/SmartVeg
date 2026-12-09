@@ -1,8 +1,8 @@
 """Collection endpoints: assignment, pickup and delivery."""
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import select
+from app.database.session import Session
 
 from app.core.deps import get_current_driver, get_current_user, require_roles
 from app.database.session import get_db
@@ -64,7 +64,7 @@ def list_batches(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = db.query(Batch).options(joinedload(Batch.vehicle), joinedload(Batch.facility))
+    query = db.query(Batch)
     if current_user.role == UserRole.DRIVER:
         driver = db.query(Driver).filter(Driver.user_id == current_user.id).first()
         assigned_batches = select(Collection.batch_id).where(

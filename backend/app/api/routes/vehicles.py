@@ -1,6 +1,6 @@
 """Vehicle endpoints (administrator management)."""
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session, joinedload
+from app.database.session import Session
 
 from app.core.deps import get_current_user, require_roles
 from app.database.session import get_db
@@ -23,7 +23,7 @@ def list_vehicles(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    query = db.query(Vehicle).options(joinedload(Vehicle.driver))
+    query = db.query(Vehicle)
     if availability_status:
         query = query.filter(Vehicle.availability_status == availability_status)
     total = query.count()

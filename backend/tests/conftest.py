@@ -1,8 +1,12 @@
-"""Pytest fixtures. Uses an isolated SQLite database for fast, dependency-free tests."""
+"""Pytest fixtures backed by an isolated in-memory MongoDB mock."""
 import os
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///./test_smartveg.db")
-os.environ.setdefault("ENVIRONMENT", "development")
+os.environ.setdefault("MONGODB_URL", "mongodb://localhost:27017/smartveg_test")
+os.environ.setdefault("MONGODB_DATABASE", "smartveg_test")
+os.environ["MONGODB_TEST_MODE"] = "true"
+os.environ["ENVIRONMENT"] = "development"
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_FROM_EMAIL"] = ""
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key")
 
 import pytest  # noqa: E402
@@ -10,7 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.security import hash_password  # noqa: E402
 from app.database import base  # noqa: E402
-from app.database.session import Base, SessionLocal, engine  # noqa: E402
+from app.database.session import SessionLocal, database, ensure_indexes  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.distributor import Distributor  # noqa: E402
 from app.models.driver import Driver  # noqa: E402
@@ -25,8 +29,8 @@ PASSWORD = "TestPass123!"
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_database():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    database.client.drop_database(database.name)
+    ensure_indexes()
     db = SessionLocal()
     try:
         market = Market(name="Test Market", address="Test Road", latitude=12.97, longitude=77.59)
