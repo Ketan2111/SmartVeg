@@ -1,0 +1,88 @@
+SMARTVEG - MONGODB ATLAS LIVE DATABASE SETUP
+
+1. Create an Atlas account and organization at https://cloud.mongodb.com
+2. Create a cluster.
+3. Create a database user:
+   - Open Database Access.
+   - Add a database user with a strong password.
+   - Give the user the readWrite role for the SmartVeg database.
+   - Save the username and password; URL-encode reserved characters in the password.
+4. Allow application network access:
+   - Open Network Access.
+   - Add the IP address of each machine or hosting service that runs the backend.
+   - Do not use 0.0.0.0/0 for production unless access is explicitly intended.
+5. Get the connection string:
+   - Open Database > Connect > Drivers.
+   - Choose Node.js only to copy the standard format, if Atlas offers the driver choice.
+   - Replace <username>, <password>, and <database> in this format:
+
+mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/smartveg?retryWrites=true&w=majority
+
+Do not commit the real connection string to Git.
+
+SECURITY RULES
+- Rotate every secret that was previously shared in chat, screenshots, source files, or local files.
+- Use a new MongoDB Atlas database user password.
+- Use a newly generated JWT secret:
+  python -c "import secrets; print(secrets.token_urlsafe(48))"
+- Use hosting-provider secret variables for Atlas, SMTP, OAuth, Cloudinary, and JWT values.
+- Never place secrets in docker-compose.yml or in NEXT_PUBLIC_* variables.
+- Keep the repository-root .env ignored by Git.
+
+LOCAL DEVELOPMENT
+1. Stop the local MongoDB container if it is not needed:
+   docker compose stop mongo
+2. Open E:\SmartVeg\.env.
+3. Replace the local database settings with:
+
+MONGODB_URL=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/smartveg?retryWrites=true&w=majority
+MONGODB_DATABASE=smartveg
+
+4. Start the backend:
+   cd E:\SmartVeg\backend
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+5. Start the frontend:
+   cd E:\SmartVeg\frontend
+   npm run dev
+
+PRODUCTION / DEPLOYED BACKEND
+Configure these environment variables in the hosting service, not in source files:
+
+ENVIRONMENT=production
+MONGODB_URL=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/smartveg?retryWrites=true&w=majority
+MONGODB_DATABASE=smartveg
+JWT_SECRET_KEY=<a-new-long-random-secret>
+CORS_ORIGINS=https://your-frontend-domain.example
+STORAGE_BACKEND=cloudinary
+
+The backend rejects production deployments that use localhost MongoDB or localhost CORS origins.
+Also configure CLOUDINARY_* and SMTP_* variables for deployed file storage and email verification.
+
+DOCKER COMPOSE
+When Docker Compose is used, remove or stop the local mongo service and set the backend
+environment variables in the root .env file:
+
+MONGODB_URL=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/smartveg?retryWrites=true&w=majority
+MONGODB_DATABASE=smartveg
+
+Then start only the backend and frontend:
+
+docker compose up -d --build backend frontend
+
+The backend service currently overrides MONGODB_URL and MONGODB_DATABASE from docker-compose.yml.
+Those two lines must be removed or changed to pass the root environment values:
+
+environment:
+  ENVIRONMENT: development
+  MONGODB_URL: ${MONGODB_URL}
+  MONGODB_DATABASE: ${MONGODB_DATABASE}
+
+VERIFICATION
+1. Open http://localhost:8000/health.
+   It should return {"status":"healthy","database":"mongodb"}.
+2. Open http://localhost:8000/docs and try POST /api/auth/register.
+3. Open MongoDB Atlas > Browse Collections.
+   Confirm the smartveg database contains users and other SmartVeg collections.
+4. Register a test account in the frontend and verify the success toast.
+5. Confirm the account appears in Atlas before continuing.

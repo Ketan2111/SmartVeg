@@ -151,13 +151,15 @@ cd E:\SmartVeg\frontend
 npm install
 ```
 
-4. Create the local frontend environment file:
+4. Ensure the repository-root `.env` contains:
 
-```powershell
-Copy-Item .env.local.example .env.local
+```text
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api
+NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
 ```
 
-Skip this command if `.env.local` already exists.
+The frontend reads these values from the repository-root `.env`; it does not use
+`frontend/.env.local`.
 
 5. Start the frontend development server:
 
@@ -169,10 +171,18 @@ Open http://localhost:3000 in a browser.
 
 ## 5. Demo Login Credentials
 
-The seed command creates demonstration accounts. Every seeded account uses:
+The seed command creates demonstration accounts.
+
+The administrator uses:
 
 ```text
-Password123!
+Admin@smvg
+```
+
+Facility operators use:
+
+```text
+Fac@Oprs
 ```
 
 Common accounts:

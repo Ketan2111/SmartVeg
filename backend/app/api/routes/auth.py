@@ -90,6 +90,8 @@ def _send_verification_email(email: str, code: str) -> bool:
                 smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as exc:
+        if settings.ENVIRONMENT.lower() == "development":
+            return False
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to send verification email",
@@ -256,7 +258,11 @@ def request_email_verification(
     email_sent = _send_verification_email(user.email, code)
     db.commit()
     return VerificationResponse(
-        detail="Verification code sent",
+        detail=(
+            "Verification code sent"
+            if email_sent
+            else "Unable to send email; use the development code below."
+        ),
         debug_code=code if not email_sent else None,
     )
 

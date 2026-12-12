@@ -1,6 +1,11 @@
 """Authentication and access-control tests."""
 
-from app.seed import DEMO_PASSWORD, seed
+from app.seed import (
+    ADMIN_DEMO_PASSWORD,
+    DEMO_PASSWORD,
+    FACILITY_OPERATOR_DEMO_PASSWORD,
+    seed,
+)
 
 
 def test_register_distributor_success(client):
@@ -145,18 +150,93 @@ def test_registered_driver_can_sign_in(client):
 def test_demo_accounts_can_sign_in_when_database_has_users(client):
     seed()
 
-    for email in (
-        "admin@smartveg.dev",
-        "distributor1@smartveg.dev",
-        "driver1@smartveg.dev",
-        "operator1@smartveg.dev",
-    ):
+    demo_accounts = {
+        "admin@smartveg.dev": ADMIN_DEMO_PASSWORD,
+        "distributor1@smartveg.dev": DEMO_PASSWORD,
+        "driver1@smartveg.dev": DEMO_PASSWORD,
+        "operator1@smartveg.dev": FACILITY_OPERATOR_DEMO_PASSWORD,
+        "operator2@smartveg.dev": FACILITY_OPERATOR_DEMO_PASSWORD,
+    }
+    for email, password in demo_accounts.items():
         response = client.post(
             "/api/auth/login",
-            json={"email": email, "password": DEMO_PASSWORD},
+            json={"email": email, "password": password},
         )
         assert response.status_code == 200, f"{email}: {response.text}"
         assert response.json()["access_token"]
+
+
+def test_seed_creates_74_demo_accounts_with_mixed_roles(client):
+    from app.database.session import SessionLocal
+    from app.models.enums import UserRole
+    from app.models.user import User
+
+    seed()
+    db = SessionLocal()
+    try:
+        demo_users = [
+            user
+            for user in db.query(User).all()
+            if user.email.endswith("@smartveg.dev")
+        ]
+    finally:
+        db.close()
+
+    assert len(demo_users) == 74
+    assert {
+        role: sum(user.role == role for user in demo_users)
+        for role in UserRole
+    } == {
+        UserRole.ADMIN: 1,
+        UserRole.DISTRIBUTOR: 40,
+        UserRole.DRIVER: 20,
+        UserRole.FACILITY_OPERATOR: 13,
+    }
+
+
+def test_seed_refuses_non_development_environment(monkeypatch):
+    import pytest
+    from app import seed as seed_module
+
+    monkeypatch.setattr(seed_module.settings, "ENVIRONMENT", "production")
+
+    with pytest.raises(RuntimeError, match="only be seeded in development"):
+        seed()
+
+
+def test_seed_repairs_existing_demo_account_credentials(client):
+    from app.database.session import SessionLocal
+    from app.models.enums import UserRole
+    from app.models.user import User
+    from app.core.security import hash_password
+
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.email == "admin@smartveg.dev").first()
+        if admin is None:
+            admin = User(
+                name="System Administrator",
+                email="admin@smartveg.dev",
+                phone="9000000001",
+                password_hash=hash_password("OldPassword123!"),
+                role=UserRole.ADMIN,
+            )
+            db.add(admin)
+            db.flush()
+        admin.password_hash = hash_password("OldPassword123!")
+        admin.is_active = False
+        admin.is_verified = False
+        db.commit()
+    finally:
+        db.close()
+
+    seed()
+
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "admin@smartveg.dev", "password": ADMIN_DEMO_PASSWORD},
+    )
+    assert response.status_code == 200, response.text
 
 
 def test_me_requires_token(client):

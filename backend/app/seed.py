@@ -43,6 +43,8 @@ from app.utils.ids import generate_batch_number, generate_request_number
 random.seed(42)
 
 DEMO_PASSWORD = "Password123!"
+ADMIN_DEMO_PASSWORD = "Admin@smvg"
+FACILITY_OPERATOR_DEMO_PASSWORD = "Fac@Oprs"
 BASE_LAT, BASE_LON = 12.9716, 77.5946  # simulated market district
 
 VEGETABLES = ["tomato", "potato", "onion", "cabbage", "carrot", "cauliflower", "brinjal", "leafy_greens"]
@@ -54,32 +56,51 @@ DISTRIBUTOR_NAMES = [
     "Manoj Gupta", "Deepa Menon", "Ajay Reddy", "Neha Kapoor", "Rohit Malhotra",
     "Pooja Bhatt", "Sanjay Das", "Ritu Agarwal", "Naveen Kumar", "Shalini Pillai",
     "Amit Chaudhary", "Lakshmi Narayan", "Farhan Khan", "Gita Rao", "Tarun Mehta",
-]
-DRIVER_NAMES = ["Mohan Yadav", "Imran Sheikh", "Prakash Jha", "Dinesh Kumar", "Azhar Ali"]
+] + [f"Demo Distributor {index:02d}" for index in range(26, 41)]
+DRIVER_NAMES = [
+    "Mohan Yadav", "Imran Sheikh", "Prakash Jha", "Dinesh Kumar", "Azhar Ali",
+] + [f"Demo Driver {index:02d}" for index in range(6, 21)]
+FACILITY_OPERATOR_NAMES = [
+    "Facility Operator A",
+    "Facility Operator B",
+] + [f"Facility Operator {index:02d}" for index in range(3, 14)]
 
 
 def create_users(db: Session) -> dict:
     accounts = {}
 
-    def make_user(name, email, role, phone):
+    def make_user(name, email, role, phone, password):
         user = db.query(User).filter(User.email == email).first()
         if user is None:
             user = User(
                 name=name,
                 email=email,
                 phone=phone,
-                password_hash=hash_password(DEMO_PASSWORD),
+                password_hash=hash_password(password),
                 role=role,
             )
             db.add(user)
             db.flush()
-        elif user.role != role:
-            raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+        else:
+            if user.role != role:
+                raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+            if settings.ENVIRONMENT == "development":
+                user.password_hash = hash_password(password)
+                user.is_active = True
+                user.is_verified = True
         return user
 
-    accounts["admin"] = make_user("System Administrator", "admin@smartveg.dev", UserRole.ADMIN, "9000000001")
-    accounts["operator1"] = make_user("Facility Operator A", "operator1@smartveg.dev", UserRole.FACILITY_OPERATOR, "9000000002")
-    accounts["operator2"] = make_user("Facility Operator B", "operator2@smartveg.dev", UserRole.FACILITY_OPERATOR, "9000000003")
+    accounts["admin"] = make_user(
+        "System Administrator", "admin@smartveg.dev", UserRole.ADMIN, "9000000001", ADMIN_DEMO_PASSWORD
+    )
+    for index, name in enumerate(FACILITY_OPERATOR_NAMES, start=1):
+        accounts[f"operator{index}"] = make_user(
+            name,
+            f"operator{index}@smartveg.dev",
+            UserRole.FACILITY_OPERATOR,
+            f"900000{index + 1:04d}",
+            FACILITY_OPERATOR_DEMO_PASSWORD,
+        )
     return accounts
 
 
@@ -144,14 +165,19 @@ def create_drivers(db: Session, vehicles):
             user = User(
                 name=name,
                 email=email,
-                phone=f"90000010{index}",
+                phone=f"9000001{index:03d}",
                 password_hash=hash_password(DEMO_PASSWORD),
                 role=UserRole.DRIVER,
             )
             db.add(user)
             db.flush()
-        elif user.role != UserRole.DRIVER:
-            raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+        else:
+            if user.role != UserRole.DRIVER:
+                raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+            if settings.ENVIRONMENT == "development":
+                user.password_hash = hash_password(DEMO_PASSWORD)
+                user.is_active = True
+                user.is_verified = True
 
         vehicle = vehicles[index] if index < len(vehicles) else None
         driver = db.query(Driver).filter(Driver.user_id == user.id).first()
@@ -180,8 +206,13 @@ def create_distributors(db: Session, markets):
             )
             db.add(user)
             db.flush()
-        elif user.role != UserRole.DISTRIBUTOR:
-            raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+        else:
+            if user.role != UserRole.DISTRIBUTOR:
+                raise ValueError(f"Cannot seed {email}: an account with a different role exists")
+            if settings.ENVIRONMENT == "development":
+                user.password_hash = hash_password(DEMO_PASSWORD)
+                user.is_active = True
+                user.is_verified = True
 
         market = markets[index % len(markets)]
         distributor = db.query(Distributor).filter(Distributor.user_id == user.id).first()
@@ -374,6 +405,9 @@ def create_notifications(db: Session, admin_user, distributors):
 
 
 def seed() -> None:
+    if settings.ENVIRONMENT.lower() != "development":
+        raise RuntimeError("Demo data can only be seeded in development")
+
     ensure_indexes()
     db = SessionLocal()
     try:
@@ -413,7 +447,9 @@ def seed() -> None:
         print(f"  Requests:     {db.query(WasteRequest).count()}")
         print(f"  Batches:      {db.query(Batch).count()}")
         print(f"  Processing:   {db.query(ProcessingRecord).count()}")
-        print(f"\nDemo password for all seeded accounts: {DEMO_PASSWORD}")
+        print(f"\nDemo password for admin@smartveg.dev: {ADMIN_DEMO_PASSWORD}")
+        print(f"Demo password for facility operators: {FACILITY_OPERATOR_DEMO_PASSWORD}")
+        print(f"Demo password for other seeded accounts: {DEMO_PASSWORD}")
     finally:
         db.close()
 

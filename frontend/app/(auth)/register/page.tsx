@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -46,6 +46,7 @@ export default function RegisterPage() {
   const [marketsLoading, setMarketsLoading] = useState(true);
   const [marketsError, setMarketsError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const {
     register,
@@ -80,6 +81,8 @@ export default function RegisterPage() {
   }, []);
 
   const onSubmit = async (values: FormValues) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await registerUser({
@@ -95,8 +98,14 @@ export default function RegisterPage() {
       toast("Account created. Verify your email to continue.", "success");
       router.replace(`/verify-email?email=${encodeURIComponent(values.email)}`);
     } catch (error) {
-      toast(error instanceof ApiError ? error.message : "Registration failed", "error");
+      toast(
+        error instanceof ApiError
+          ? error.message
+          : "Unable to reach the registration service. Check that the backend is running.",
+        "error",
+      );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

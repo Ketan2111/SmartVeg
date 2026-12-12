@@ -21,8 +21,8 @@ services:
       - .env
     environment:
       ENVIRONMENT: development
-      MONGODB_URL: mongodb://mongo:27017/smartveg
-      MONGODB_DATABASE: smartveg
+      MONGODB_URL: ${MONGODB_URL:-mongodb://mongo:27017/smartveg}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-smartveg}
     ports:
       - "8000:8000"
     depends_on:
