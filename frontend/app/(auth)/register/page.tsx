@@ -19,7 +19,7 @@ import { z } from "zod";
 import { useToast } from "@/components/ui/Toast";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Button, Card, Field, Input, Select } from "@/components/ui/primitives";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { ROLE_HOME } from "@/lib/roles";
 import { marketService } from "@/services";
@@ -161,7 +161,7 @@ export default function RegisterPage() {
         return;
       }
       toast(
-        error instanceof ApiError || error instanceof FirebaseError
+        error instanceof Error
           ? error.message
           : "Unable to create the account. Check that Firebase and the backend are configured.",
         "error",
