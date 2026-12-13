@@ -230,13 +230,16 @@ def test_driver_only_sees_and_updates_assigned_collections(
 
 
 def test_assigning_driver_vehicle_links_existing_work(
-    client, admin_headers, distributor_headers
+    client, admin_headers, distributor_headers, firebase_email_tokens
 ):
+    email = "new-collection-driver@test.dev"
+    uid = "new-collection-driver-uid"
     registration = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens(email, uid=uid),
             "name": "New Collection Driver",
-            "email": "new-collection-driver@test.dev",
+            "email": email,
             "phone": "9000000001",
             "password": "TestPass123!",
             "confirm_password": "TestPass123!",
@@ -244,19 +247,11 @@ def test_assigning_driver_vehicle_links_existing_work(
         },
     )
     assert registration.status_code == 201, registration.text
+    verified_token = firebase_email_tokens(email, uid=uid, email_verified=True)
     verification = client.post(
-        "/api/auth/verify-email/request",
-        json={"email": "new-collection-driver@test.dev"},
+        "/api/auth/firebase/email/verify", json={"id_token": verified_token}
     )
     assert verification.status_code == 200
-    confirmation = client.post(
-        "/api/auth/verify-email/confirm",
-        json={
-            "email": "new-collection-driver@test.dev",
-            "code": verification.json()["debug_code"],
-        },
-    )
-    assert confirmation.status_code == 200
     driver_user_id = registration.json()["id"]
     driver = next(
         item
@@ -307,7 +302,7 @@ def test_assigning_driver_vehicle_links_existing_work(
 
     driver_login = client.post(
         "/api/auth/login",
-        json={"email": "new-collection-driver@test.dev", "password": "TestPass123!"},
+        json={"email": email, "password": "TestPass123!"},
     )
     assert driver_login.status_code == 200, driver_login.text
     driver_headers = {"Authorization": f"Bearer {driver_login.json()['access_token']}"}

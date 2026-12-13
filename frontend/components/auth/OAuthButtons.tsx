@@ -1,9 +1,14 @@
 "use client";
 
+import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/primitives";
+import { getFirebaseAuth } from "@/lib/firebase";
 import { ApiError, api } from "@/lib/api";
+import { ROLE_HOME } from "@/lib/roles";
+import { useAuthStore } from "@/store/auth";
 
 interface OAuthProfile {
   role?: string;
@@ -19,26 +24,48 @@ interface OAuthButtonsProps {
 export function OAuthButtons({ profile }: OAuthButtonsProps) {
   const [loading, setLoading] = useState<"google" | "github" | null>(null);
   const [error, setError] = useState("");
+  const router = useRouter();
+  const loginWithFirebase = useAuthStore((state) => state.loginWithFirebase);
 
-  const start = async (provider: "google" | "github") => {
-    setLoading(provider);
+  const signInWithGoogle = async () => {
+    setLoading("google");
+    setError("");
+    try {
+      const credential = await signInWithPopup(
+        getFirebaseAuth(),
+        new GoogleAuthProvider(),
+      );
+      const idToken = await credential.user.getIdToken();
+      const user = await loginWithFirebase(idToken, profile);
+      router.replace(ROLE_HOME[user.role]);
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : reason instanceof Error
+            ? reason.message
+            : "Unable to sign in with Google",
+      );
+      setLoading(null);
+    }
+  };
+
+  const startGithub = async () => {
+    setLoading("github");
     setError("");
     try {
       const result = await api.post<{ authorization_url: string; state: string }>(
-        `/auth/oauth/${provider}/start`,
+        "/auth/oauth/github/start",
         undefined,
         { auth: false },
       );
-      sessionStorage.setItem("smartveg-oauth-provider", provider);
+      sessionStorage.setItem("smartveg-oauth-provider", "github");
       sessionStorage.setItem("smartveg-oauth-state", result.state);
-      if (profile) {
-        sessionStorage.setItem("smartveg-oauth-profile", JSON.stringify(profile));
-      } else {
-        sessionStorage.removeItem("smartveg-oauth-profile");
-      }
+      if (profile) sessionStorage.setItem("smartveg-oauth-profile", JSON.stringify(profile));
+      else sessionStorage.removeItem("smartveg-oauth-profile");
       window.location.assign(result.authorization_url);
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Unable to start sign-in");
+      setError(reason instanceof Error ? reason.message : "Unable to start sign-in");
       setLoading(null);
     }
   };
@@ -60,7 +87,7 @@ export function OAuthButtons({ profile }: OAuthButtonsProps) {
           className="w-full border-slate-300 bg-white text-ink hover:bg-slate-50"
           loading={loading === "google"}
           disabled={loading !== null}
-          onClick={() => start("google")}
+          onClick={() => void signInWithGoogle()}
         >
           <GoogleMark />
           Google
@@ -71,7 +98,7 @@ export function OAuthButtons({ profile }: OAuthButtonsProps) {
           className="w-full border-slate-300 bg-white text-ink hover:bg-slate-50"
           loading={loading === "github"}
           disabled={loading !== null}
-          onClick={() => start("github")}
+          onClick={() => void startGithub()}
         >
           <GitHubMark />
           GitHub

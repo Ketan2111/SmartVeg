@@ -17,6 +17,7 @@ class UserPublic(ORMModel):
 
 
 class RegisterRequest(BaseModel):
+    id_token: str = Field(min_length=1, max_length=10000)
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     phone: str = Field(min_length=6, max_length=20)
@@ -64,18 +65,8 @@ class ResetPasswordRequest(BaseModel):
         return self
 
 
-class VerificationRequest(BaseModel):
-    email: EmailStr
-
-
-class VerificationConfirmRequest(BaseModel):
-    email: EmailStr
-    code: str = Field(pattern=r"^\d{6}$")
-
-
-class VerificationResponse(BaseModel):
-    detail: str
-    debug_code: Optional[str] = None
+class FirebaseEmailVerificationRequest(BaseModel):
+    id_token: str = Field(min_length=1, max_length=10000)
 
 
 class OAuthStartResponse(BaseModel):
@@ -86,6 +77,14 @@ class OAuthStartResponse(BaseModel):
 class OAuthCallbackRequest(BaseModel):
     code: str
     state: str
+    role: Optional[UserRole] = None
+    phone: Optional[str] = Field(default=None, min_length=6, max_length=20)
+    stall_number: Optional[str] = Field(default=None, max_length=40)
+    market_id: Optional[int] = None
+
+
+class FirebaseGoogleAuthRequest(BaseModel):
+    id_token: str = Field(min_length=1, max_length=10000)
     role: Optional[UserRole] = None
     phone: Optional[str] = Field(default=None, min_length=6, max_length=20)
     stall_number: Optional[str] = Field(default=None, max_length=40)

@@ -8,12 +8,14 @@ from app.seed import (
 )
 
 
-def test_register_distributor_success(client):
+def test_register_distributor_success(client, firebase_email_tokens):
+    email = "newdist@test.dev"
     response = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens(email),
             "name": "New Distributor",
-            "email": "newdist@test.dev",
+            "email": email,
             "phone": "9111111111",
             "password": "Secret123!",
             "confirm_password": "Secret123!",
@@ -25,7 +27,7 @@ def test_register_distributor_success(client):
     assert response.json()["role"] == "distributor"
 
 
-def test_register_distributor_with_market(client):
+def test_register_distributor_with_market(client, firebase_email_tokens):
     markets_response = client.get("/api/markets")
     assert markets_response.status_code == 200, markets_response.text
     market_id = markets_response.json()[0]["id"]
@@ -33,6 +35,7 @@ def test_register_distributor_with_market(client):
     response = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens("marketdist@test.dev"),
             "name": "Market Distributor",
             "email": "marketdist@test.dev",
             "phone": "9111111112",
@@ -47,10 +50,11 @@ def test_register_distributor_with_market(client):
     assert response.json()["role"] == "distributor"
 
 
-def test_register_distributor_rejects_unknown_market(client):
+def test_register_distributor_rejects_unknown_market(client, firebase_email_tokens):
     response = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens("unknownmarket@test.dev"),
             "name": "Unknown Market Distributor",
             "email": "unknownmarket@test.dev",
             "phone": "9111111113",
@@ -73,10 +77,11 @@ def test_list_markets_is_public(client):
     assert "Test Market" in {market["name"] for market in response.json()}
 
 
-def test_register_admin_role_forbidden(client):
+def test_register_admin_role_forbidden(client, firebase_email_tokens):
     response = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens("sneaky@test.dev"),
             "name": "Sneaky Admin",
             "email": "sneaky@test.dev",
             "phone": "9222222222",
@@ -88,10 +93,11 @@ def test_register_admin_role_forbidden(client):
     assert response.status_code == 403
 
 
-def test_register_password_mismatch(client):
+def test_register_password_mismatch(client, firebase_email_tokens):
     response = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens("mismatch@test.dev"),
             "name": "Mismatch",
             "email": "mismatch@test.dev",
             "phone": "9333333333",
@@ -111,12 +117,15 @@ def test_login_invalid_password(client):
     assert response.status_code == 401
 
 
-def test_registered_driver_can_sign_in(client):
+def test_registered_driver_can_sign_in(client, firebase_email_tokens):
+    email = "newdriver@test.dev"
+    uid = "new-driver-firebase-uid"
     registration = client.post(
         "/api/auth/register",
         json={
+            "id_token": firebase_email_tokens(email, uid=uid),
             "name": "New Driver",
-            "email": "newdriver@test.dev",
+            "email": email,
             "phone": "9444444444",
             "password": "Secret123!",
             "confirm_password": "Secret123!",
@@ -125,23 +134,15 @@ def test_registered_driver_can_sign_in(client):
     )
     assert registration.status_code == 201, registration.text
 
-    verification = client.post(
-        "/api/auth/verify-email/request",
-        json={"email": "newdriver@test.dev"},
-    )
-    assert verification.status_code == 200
+    verified_token = firebase_email_tokens(email, uid=uid, email_verified=True)
     confirmation = client.post(
-        "/api/auth/verify-email/confirm",
-        json={
-            "email": "newdriver@test.dev",
-            "code": verification.json()["debug_code"],
-        },
+        "/api/auth/firebase/email/verify", json={"id_token": verified_token}
     )
     assert confirmation.status_code == 200
 
     login = client.post(
         "/api/auth/login",
-        json={"email": "newdriver@test.dev", "password": "Secret123!"},
+        json={"email": email, "password": "Secret123!"},
     )
     assert login.status_code == 200, login.text
     assert login.json()["access_token"]

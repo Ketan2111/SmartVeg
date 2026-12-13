@@ -1,100 +1,120 @@
-"""Tests for email OTP verification during registration."""
-
-import pytest
-from fastapi import HTTPException
+"""Tests for Firebase email-link verification."""
 
 
-def test_registration_requires_email_verification(client):
-    email = "otp-user@test.dev"
-    response = client.post(
-        "/api/auth/register",
-        json={
-            "name": "OTP User",
-            "email": email,
-            "phone": "9000000011",
-            "password": "TestPass123!",
-            "confirm_password": "TestPass123!",
-            "role": "distributor",
-            "stall_number": "OTP-1",
-        },
-    )
-    assert response.status_code == 201
-
-    login_response = client.post(
-        "/api/auth/login", json={"email": email, "password": "TestPass123!"}
-    )
-    assert login_response.status_code == 403
-
-    request_response = client.post(
-        "/api/auth/verify-email/request", json={"email": email}
-    )
-    assert request_response.status_code == 200
-    code = request_response.json()["debug_code"]
-    assert len(code) == 6
-
-    verify_response = client.post(
-        "/api/auth/verify-email/confirm", json={"email": email, "code": code}
-    )
-    assert verify_response.status_code == 200
-
-    login_response = client.post(
-        "/api/auth/login", json={"email": email, "password": "TestPass123!"}
-    )
-    assert login_response.status_code == 200
-    assert login_response.json()["access_token"]
+def _registration_payload(email, id_token, role="distributor"):
+    return {
+        "id_token": id_token,
+        "name": "Firebase User",
+        "email": email,
+        "phone": "9000000011",
+        "password": "TestPass123!",
+        "confirm_password": "TestPass123!",
+        "role": role,
+        "stall_number": "F-1" if role == "distributor" else None,
+    }
 
 
-def test_smtp_failure_returns_development_code(client, monkeypatch):
-    from app.api.routes import auth
-
-    monkeypatch.setattr(auth.settings, "SMTP_HOST", "smtp.test.dev")
-    monkeypatch.setattr(auth.settings, "SMTP_FROM_EMAIL", "noreply@test.dev")
-
-    def fail_smtp(*args, **kwargs):
-        raise OSError("Connection refused")
-
-    monkeypatch.setattr(auth.smtplib, "SMTP", fail_smtp)
-    email = "smtp-failure@test.dev"
+def test_firebase_verification_updates_profile_and_allows_login(
+    client, firebase_email_tokens
+):
+    email = "firebase-user@test.dev"
+    uid = "verified-firebase-user"
+    unverified_token = firebase_email_tokens(email, uid=uid)
     registration = client.post(
         "/api/auth/register",
-        json={
-            "name": "SMTP Failure",
-            "email": email,
-            "phone": "9000000012",
-            "password": "TestPass123!",
-            "confirm_password": "TestPass123!",
-            "role": "distributor",
-            "stall_number": "SMTP-1",
-        },
+        json=_registration_payload(email, unverified_token),
     )
-    assert registration.status_code == 201
+    assert registration.status_code == 201, registration.text
+    assert registration.json()["phone"] == "9000000011"
+    assert registration.json()["role"] == "distributor"
 
-    request = client.post("/api/auth/verify-email/request", json={"email": email})
-    assert request.status_code == 200
-    result = request.json()
-    assert "use the development code" in result["detail"]
-    assert len(result["debug_code"]) == 6
-
-    confirmation = client.post(
-        "/api/auth/verify-email/confirm",
-        json={"email": email, "code": result["debug_code"]},
+    login = client.post(
+        "/api/auth/login", json={"email": email, "password": "TestPass123!"}
     )
-    assert confirmation.status_code == 200
+    assert login.status_code == 403
+
+    not_verified = client.post(
+        "/api/auth/firebase/email/verify", json={"id_token": unverified_token}
+    )
+    assert not_verified.status_code == 403
+
+    verified_token = firebase_email_tokens(
+        email, uid=uid, email_verified=True
+    )
+    verification = client.post(
+        "/api/auth/firebase/email/verify", json={"id_token": verified_token}
+    )
+    assert verification.status_code == 200, verification.text
+
+    login = client.post(
+        "/api/auth/login", json={"email": email, "password": "TestPass123!"}
+    )
+    assert login.status_code == 200, login.text
+    profile = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert profile.status_code == 200
+    assert profile.json()["phone"] == "9000000011"
+    assert profile.json()["role"] == "distributor"
 
 
-def test_smtp_failure_remains_service_unavailable_outside_development(monkeypatch):
-    from app.api.routes import auth
+def test_registration_rejects_mismatched_firebase_email(client, firebase_email_tokens):
+    token = firebase_email_tokens("different@test.dev", uid="different-user")
+    response = client.post(
+        "/api/auth/register",
+        json=_registration_payload("requested@test.dev", token),
+    )
+    assert response.status_code == 401
 
-    monkeypatch.setattr(auth.settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(auth.settings, "SMTP_HOST", "smtp.test.dev")
-    monkeypatch.setattr(auth.settings, "SMTP_FROM_EMAIL", "noreply@test.dev")
 
-    def fail_smtp(*args, **kwargs):
-        raise OSError("Connection refused")
+def test_registration_rejects_non_password_firebase_provider(
+    client, firebase_email_tokens
+):
+    token = firebase_email_tokens(
+        "google-user@test.dev",
+        uid="google-user",
+        email_verified=True,
+        provider="google.com",
+    )
+    response = client.post(
+        "/api/auth/register",
+        json=_registration_payload("google-user@test.dev", token),
+    )
+    assert response.status_code == 401
 
-    monkeypatch.setattr(auth.smtplib, "SMTP", fail_smtp)
 
-    with pytest.raises(HTTPException) as exc:
-        auth._send_verification_email("user@test.dev", "123456")
+def test_verification_rejects_different_firebase_uid_for_existing_email(
+    client, firebase_email_tokens
+):
+    email = "uid-bound-user@test.dev"
+    registration_token = firebase_email_tokens(email, uid="original-uid")
+    registration = client.post(
+        "/api/auth/register",
+        json=_registration_payload(email, registration_token),
+    )
+    assert registration.status_code == 201, registration.text
 
-    assert exc.value.status_code == 503
+    impostor_token = firebase_email_tokens(
+        email, uid="different-uid", email_verified=True
+    )
+    response = client.post(
+        "/api/auth/firebase/email/verify", json={"id_token": impostor_token}
+    )
+    assert response.status_code == 404
+
+
+def test_existing_verified_account_still_uses_mongo_login(client, firebase_email_tokens):
+    token = firebase_email_tokens(
+        "admin@test.dev", uid="new-admin-firebase-uid", email_verified=True
+    )
+    response = client.post(
+        "/api/auth/register",
+        json=_registration_payload("admin@test.dev", token),
+    )
+    assert response.status_code == 409
+
+    login = client.post(
+        "/api/auth/login", json={"email": "admin@test.dev", "password": "TestPass123!"}
+    )
+    assert login.status_code == 200, login.text

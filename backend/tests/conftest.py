@@ -1,5 +1,6 @@
 """Pytest fixtures backed by an isolated in-memory MongoDB mock."""
 import os
+from uuid import uuid4
 
 os.environ.setdefault("MONGODB_URL", "mongodb://localhost:27017/smartveg_test")
 os.environ.setdefault("MONGODB_DATABASE", "smartveg_test")
@@ -72,6 +73,31 @@ def setup_database():
 def client():
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def firebase_email_tokens(monkeypatch):
+    from app.api.routes import auth as auth_route
+
+    identities = {}
+
+    def create(email, uid=None, email_verified=False, provider="password"):
+        token = f"firebase-test-token-{len(identities) + 1}"
+        identities[token] = {
+            "uid": uid if uid is not None else f"test-firebase-{uuid4().hex}",
+            "email": email,
+            "email_verified": email_verified,
+            "firebase": {"sign_in_provider": provider},
+        }
+        return token
+
+    monkeypatch.setattr(auth_route, "_firebase_app", lambda: object())
+    monkeypatch.setattr(
+        auth_route.firebase_auth,
+        "verify_id_token",
+        lambda token, app, clock_skew_seconds: identities[token],
+    )
+    return create
 
 
 def _token(client: TestClient, email: str) -> str:

@@ -162,15 +162,33 @@ cd E:\SmartVeg\frontend
 npm install
 ```
 
-4. Ensure the repository-root `.env` contains:
+4. Copy the frontend environment template and configure Firebase:
 
-```text
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api
-NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+```powershell
+Copy-Item .env.example .env.local
 ```
 
-The frontend reads these values from the repository-root `.env`; it does not use
-`frontend/.env.local`.
+Set `NEXT_PUBLIC_FIREBASE_*` to the Firebase web-app configuration and
+`NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api` in `frontend\.env.local`.
+The Firebase web API key is a public client identifier; restrict it in Google
+Cloud API credentials. Never put the Firebase service-account JSON in this
+frontend file.
+
+For Google sign-in, enable the Google provider in Firebase Console and add
+`localhost` to Authorized domains. In the repository-root `.env`, set
+`FIREBASE_PROJECT_ID=smartveg-930c1` and
+`FIREBASE_SERVICE_ACCOUNT_JSON` to the service-account JSON. The service-account
+key is private and is required by the backend to verify Firebase ID tokens.
+
+Email/password registration saves the submitted name, phone, role, and related
+profile details in MongoDB, creates a Firebase Email/Password account, and sends
+Firebase's native verification link. Enable the Email/Password provider in
+Firebase Authentication, add `localhost` and your deployed frontend domains to
+Authorized domains, and configure the Firebase service-account settings on the
+backend. SMTP and numeric OTP settings are not used for registration
+verification. After opening the link, return to the verification page and check
+the status; the backend confirms Firebase's verified-email claim before
+allowing SmartVeg login.
 
 5. Start the frontend development server:
 
@@ -240,26 +258,19 @@ npm run build
 npm start
 ```
 
-## 8. Deploy a Vercel Preview
+## 8. Deploy a Preview
 
-The preview environment uses remote services; it must not use the local
-`localhost` API or MongoDB defaults.
+Deploy the frontend to Vercel with `frontend` as the root directory and the
+FastAPI backend to Render with `backend` as the root directory. The backend is
+pinned to Python 3.11; its database and uploads must use remote services, not
+the local MongoDB or filesystem defaults.
 
-1. Create a MongoDB Atlas preview database and a restricted database user.
-   Store the Atlas URI in Vercel as `MONGODB_URL` (not in source control), and
-   set `MONGODB_DATABASE=smartveg_preview`.
-2. Create a Vercel backend project from this repository with root directory
-   `backend`. Set preview environment variables including `ENVIRONMENT=preview`,
-   `MONGODB_URL`, `MONGODB_DATABASE`, a unique `JWT_SECRET_KEY`,
-   `STORAGE_BACKEND=cloudinary`, Cloudinary credentials, and the frontend
-   origins in `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`.
-3. Create a Vercel frontend project with root directory `frontend`. Set its
-   Preview `NEXT_PUBLIC_API_BASE_URL` to the backend preview URL ending in
-   `/api`, and its Production value to the backend production URL ending in
-   `/api`.
-4. Deploy both projects and verify the backend's `/health`, the frontend login,
-   and image upload. Configure production variables and a separate Atlas
-   database before promoting to production.
+Create a MongoDB Atlas preview database and restricted user. Configure the
+Render preview service with that database, a unique `JWT_SECRET_KEY`,
+`ENVIRONMENT=preview`, `STORAGE_BACKEND=cloudinary`, Cloudinary credentials,
+and the frontend origin in `CORS_ORIGINS`. Set the Vercel Preview
+`NEXT_PUBLIC_API_BASE_URL` to the backend preview URL ending in `/api`. Use
+separate production services, credentials, and database for production.
 
-See `DEPLOYMENT.md` for exact Vercel project settings, Atlas network access,
-preview CORS, and serverless storage constraints.
+See `DEPLOYMENT.md` for exact Render and Vercel settings, Atlas network access,
+CORS, and deployment verification.

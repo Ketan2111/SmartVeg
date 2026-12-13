@@ -1,14 +1,16 @@
 """Authentication endpoints."""
-import hashlib
-import hmac
+import json
+import logging
 import secrets
-import smtplib
-from datetime import datetime, timedelta
-from email.message import EmailMessage
+import threading
+from datetime import timedelta
 from typing import TypeGuard
 from urllib.parse import urlencode
 
+import firebase_admin
 import httpx
+from firebase_admin import auth as firebase_auth
+from firebase_admin import credentials as firebase_credentials
 from fastapi import APIRouter, Depends, HTTPException, status
 from jose import JWTError
 from app.database.session import Session
@@ -27,12 +29,13 @@ from app.core.config import settings
 from app.database.session import get_db
 from app.models.distributor import Distributor
 from app.models.driver import Driver
-from app.models.email_verification import EmailVerification
 from app.models.enums import SELF_REGISTER_ROLES, UserRole
 from app.models.market import Market
 from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
+    FirebaseEmailVerificationRequest,
+    FirebaseGoogleAuthRequest,
     LoginRequest,
     OAuthCallbackRequest,
     OAuthProvider,
@@ -41,9 +44,6 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     TokenPair,
-    VerificationConfirmRequest,
-    VerificationRequest,
-    VerificationResponse,
 )
 from app.schemas.common import Message
 from app.schemas.user import UserOut
@@ -51,6 +51,9 @@ from app.services import audit_service
 from app.services.serializers import serialize_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger("smartveg.auth")
+_FIREBASE_APP_NAME = "smartveg"
+_FIREBASE_APP_LOCK = threading.Lock()
 
 
 def _issue_tokens(user: User) -> TokenPair:
@@ -58,45 +61,6 @@ def _issue_tokens(user: User) -> TokenPair:
         access_token=create_access_token(str(user.id), user.role.value),
         refresh_token=create_refresh_token(str(user.id), user.role.value),
     )
-
-
-def _verification_code_hash(code: str) -> str:
-    return hmac.new(
-        settings.JWT_SECRET_KEY.encode(), code.encode(), hashlib.sha256
-    ).hexdigest()
-
-
-def _send_verification_email(email: str, code: str) -> bool:
-    if not settings.SMTP_HOST or not settings.SMTP_FROM_EMAIL:
-        if settings.ENVIRONMENT.lower() == "development":
-            return False
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email verification is not configured",
-        )
-
-    message = EmailMessage()
-    message["Subject"] = "Your SmartVeg verification code"
-    message["From"] = settings.SMTP_FROM_EMAIL
-    message["To"] = email
-    message.set_content(
-        f"Your SmartVeg verification code is {code}. It expires in 10 minutes."
-    )
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
-            if settings.SMTP_STARTTLS:
-                smtp.starttls()
-            if settings.SMTP_USERNAME:
-                smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-            smtp.send_message(message)
-    except (OSError, smtplib.SMTPException) as exc:
-        if settings.ENVIRONMENT.lower() == "development":
-            return False
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to send verification email",
-        ) from exc
-    return True
 
 
 def _oauth_credentials(provider: OAuthProvider) -> tuple[str, str, str]:
@@ -223,81 +187,205 @@ def _provider_identity(provider: OAuthProvider, code: str) -> tuple[str, str]:
         ) from exc
 
 
-@router.post("/verify-email/request", response_model=VerificationResponse)
-def request_email_verification(
-    payload: VerificationRequest, db: Session = Depends(get_db)
-):
-    user = db.query(User).filter(User.email == payload.email).first()
-    if not user or user.is_verified or not user.is_active:
-        return VerificationResponse(detail="If verification is needed, a code has been sent")
-
-    now = datetime.utcnow()
-    challenge = db.get(EmailVerification, user.id)
-    if challenge and now - challenge.requested_at < timedelta(seconds=60):
+def _firebase_app():
+    if not settings.FIREBASE_PROJECT_ID or not settings.FIREBASE_SERVICE_ACCOUNT_JSON:
         raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Please wait before requesting another code",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Firebase authentication is not configured on the server",
         )
 
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    if challenge:
-        challenge.code_hash = _verification_code_hash(code)
-        challenge.expires_at = now + timedelta(minutes=10)
-        challenge.requested_at = now
-        challenge.attempts = 0
-    else:
-        challenge = EmailVerification(
-            user_id=user.id,
-            code_hash=_verification_code_hash(code),
-            expires_at=now + timedelta(minutes=10),
-            requested_at=now,
-            attempts=0,
+    try:
+        app = firebase_admin.get_app(_FIREBASE_APP_NAME)
+    except ValueError:
+        with _FIREBASE_APP_LOCK:
+            try:
+                app = firebase_admin.get_app(_FIREBASE_APP_NAME)
+            except ValueError:
+                try:
+                    service_account = json.loads(settings.FIREBASE_SERVICE_ACCOUNT_JSON)
+                    if (
+                        not isinstance(service_account, dict)
+                        or service_account.get("project_id") != settings.FIREBASE_PROJECT_ID
+                    ):
+                        raise ValueError("Firebase service account project does not match")
+                    credential = firebase_credentials.Certificate(service_account)
+                    app = firebase_admin.initialize_app(
+                        credential,
+                        {"projectId": settings.FIREBASE_PROJECT_ID},
+                        name=_FIREBASE_APP_NAME,
+                    )
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                    logger.error("Firebase service account configuration is invalid")
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Firebase service account configuration is invalid",
+                    ) from exc
+
+    if app.project_id != settings.FIREBASE_PROJECT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Firebase project configuration does not match",
         )
-        db.add(challenge)
-
-    email_sent = _send_verification_email(user.email, code)
-    db.commit()
-    return VerificationResponse(
-        detail=(
-            "Verification code sent"
-            if email_sent
-            else "Unable to send email; use the development code below."
-        ),
-        debug_code=code if not email_sent else None,
-    )
+    return app
 
 
-@router.post("/verify-email/confirm", response_model=VerificationResponse)
-def confirm_email_verification(
-    payload: VerificationConfirmRequest, db: Session = Depends(get_db)
-):
-    user = db.query(User).filter(User.email == payload.email).first()
-    challenge = db.get(EmailVerification, user.id) if user else None
-    now = datetime.utcnow()
+def _firebase_google_identity(id_token: str) -> tuple[str, str]:
+    identity = _verify_firebase_id_token(id_token)
+
+    firebase_claims = identity.get("firebase")
+    email = identity.get("email")
     if (
-        not user
-        or not challenge
-        or challenge.expires_at < now
-        or challenge.attempts >= 5
+        not isinstance(firebase_claims, dict)
+        or firebase_claims.get("sign_in_provider") != "google.com"
+        or identity.get("email_verified") is not True
+        or not isinstance(email, str)
+        or not email
     ):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification code",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A verified Google account is required",
         )
-    if not hmac.compare_digest(
-        challenge.code_hash, _verification_code_hash(payload.code)
-    ):
-        challenge.attempts += 1
-        db.commit()
+
+    name = identity.get("name")
+    return email.lower(), name if isinstance(name, str) and name else email.split("@")[0]
+
+
+def _verify_firebase_id_token(id_token: str) -> dict:
+    app = _firebase_app()
+    try:
+        identity = firebase_auth.verify_id_token(
+            id_token, app=app, clock_skew_seconds=5
+        )
+    except (firebase_auth.InvalidIdTokenError, ValueError) as exc:
+        logger.warning("Firebase ID token verification failed: %s", exc)
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification code",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Firebase sign-in",
+        ) from exc
+    except firebase_admin.exceptions.FirebaseError as exc:
+        logger.warning("Firebase could not verify a sign-in token")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Firebase sign-in verification is temporarily unavailable",
+        ) from exc
+
+    return identity
+
+
+def _firebase_email_identity(id_token: str) -> tuple[str, str, bool]:
+    identity = _verify_firebase_id_token(id_token)
+    firebase_claims = identity.get("firebase")
+    uid = identity.get("uid") or identity.get("sub")
+    email = identity.get("email")
+    if (
+        not isinstance(firebase_claims, dict)
+        or firebase_claims.get("sign_in_provider") != "password"
+        or not isinstance(uid, str)
+        or not uid
+        or not isinstance(email, str)
+        or not email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A valid Firebase email/password account is required",
         )
+
+    return uid, email.lower(), identity.get("email_verified") is True
+
+
+def _complete_external_login(
+    email: str,
+    name: str,
+    provider: str,
+    role: UserRole | None,
+    phone: str | None,
+    stall_number: str | None,
+    market_id: int | None,
+    db: Session,
+) -> TokenPair:
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        if role not in SELF_REGISTER_ROLES or not phone:
+            raise HTTPException(
+                status_code=422,
+                detail="Complete your role and phone number before signing up",
+            )
+        if role == UserRole.DISTRIBUTOR:
+            if not stall_number:
+                raise HTTPException(status_code=422, detail="stall_number is required")
+            if market_id is not None and db.get(Market, market_id) is None:
+                raise HTTPException(status_code=422, detail="Selected market does not exist")
+        user = User(
+            name=name[:120],
+            email=email,
+            phone=phone,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role=role,
+            is_verified=True,
+        )
+        db.add(user)
+        db.flush()
+        if role == UserRole.DISTRIBUTOR:
+            db.add(
+                Distributor(
+                    user_id=user.id,
+                    market_id=market_id,
+                    stall_number=stall_number,
+                )
+            )
+        elif role == UserRole.DRIVER:
+            db.add(Driver(user_id=user.id))
+        audit_service.record(
+            db, user.id, "user", user.id, "oauth_register", provider
+        )
+    elif not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled")
+    else:
+        user.is_verified = True
+        audit_service.record(
+            db, user.id, "user", user.id, "oauth_login", provider
+        )
+
+    db.commit()
+    return _issue_tokens(user)
+
+
+@router.post("/firebase/email/verify", response_model=Message)
+def complete_firebase_email_verification(
+    payload: FirebaseEmailVerificationRequest,
+    db: Session = Depends(get_db),
+):
+    uid, email, email_verified = _firebase_email_identity(payload.id_token)
+    if not email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verify your email address with Firebase before continuing",
+        )
+
+    user = db.query(User).filter(User.firebase_uid == uid).first()
+    if not user:
+        user = db.query(User).filter(User.email.ilike(email)).first()
+        if not user or (user.firebase_uid and user.firebase_uid != uid):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No matching SmartVeg account was found",
+            )
+        user.firebase_uid = uid
+    elif user.email.lower() != email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Firebase account email does not match the SmartVeg account",
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled")
 
     user.is_verified = True
-    db.delete(challenge)
+    audit_service.record(
+        db, user.id, "user", user.id, "firebase_email_verified", "email/password"
+    )
     db.commit()
-    return VerificationResponse(detail="Email verified successfully")
+    return Message(detail="Email address verified successfully")
 
 
 @router.post("/oauth/{provider}/start", response_model=OAuthStartResponse)
@@ -350,49 +438,34 @@ def complete_oauth(
         raise HTTPException(status_code=400, detail="Invalid OAuth state")
 
     email, name = _provider_identity(provider, payload.code)
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        if payload.role not in SELF_REGISTER_ROLES or not payload.phone:
-            raise HTTPException(
-                status_code=422,
-                detail="Complete your role and phone number before signing up",
-            )
-        if payload.role == UserRole.DISTRIBUTOR:
-            if not payload.stall_number:
-                raise HTTPException(status_code=422, detail="stall_number is required")
-            if payload.market_id is not None and db.get(Market, payload.market_id) is None:
-                raise HTTPException(status_code=422, detail="Selected market does not exist")
-        user = User(
-            name=name[:120],
-            email=email,
-            phone=payload.phone,
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-            role=payload.role,
-            is_verified=True,
-        )
-        db.add(user)
-        db.flush()
-        if payload.role == UserRole.DISTRIBUTOR:
-            db.add(
-                Distributor(
-                    user_id=user.id,
-                    market_id=payload.market_id,
-                    stall_number=payload.stall_number,
-                )
-            )
-        elif payload.role == UserRole.DRIVER:
-            db.add(Driver(user_id=user.id))
-        audit_service.record(
-            db, user.id, "user", user.id, "oauth_register", provider
-        )
-    elif not user.is_active:
-        raise HTTPException(status_code=403, detail="Account is disabled")
-    else:
-        user.is_verified = True
-        audit_service.record(db, user.id, "user", user.id, "oauth_login", provider)
+    return _complete_external_login(
+        email,
+        name,
+        provider,
+        payload.role,
+        payload.phone,
+        payload.stall_number,
+        payload.market_id,
+        db,
+    )
 
-    db.commit()
-    return _issue_tokens(user)
+
+@router.post("/firebase/google", response_model=TokenPair)
+def complete_firebase_google(
+    payload: FirebaseGoogleAuthRequest,
+    db: Session = Depends(get_db),
+):
+    email, name = _firebase_google_identity(payload.id_token)
+    return _complete_external_login(
+        email,
+        name,
+        "google",
+        payload.role,
+        payload.phone,
+        payload.stall_number,
+        payload.market_id,
+        db,
+    )
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
@@ -401,12 +474,6 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This role cannot self-register. Contact an administrator.",
-        )
-
-    existing = db.query(User).filter(User.email == payload.email).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         )
 
     if payload.role == UserRole.DISTRIBUTOR:
@@ -421,29 +488,73 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
                 detail="Selected market does not exist",
             )
 
-    user = User(
-        name=payload.name,
-        email=payload.email,
-        phone=payload.phone,
-        password_hash=hash_password(payload.password),
-        role=payload.role,
-        is_verified=False,
-    )
-    db.add(user)
-    db.flush()
+    uid, email, email_verified = _firebase_email_identity(payload.id_token)
+    if email != payload.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Firebase account email does not match the registration email",
+        )
+
+    user = db.query(User).filter(User.firebase_uid == uid).first()
+    if user:
+        if user.email.lower() != email:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Firebase identity is linked to a different SmartVeg account",
+            )
+        return serialize_user(user)
+
+    user = db.query(User).filter(User.email.ilike(email)).first()
+    if user and (
+        user.is_verified
+        or (user.firebase_uid and user.firebase_uid != uid)
+        or user.role != payload.role
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already belongs to a SmartVeg account",
+        )
+
+    if user:
+        user.name = payload.name
+        user.phone = payload.phone
+        user.password_hash = hash_password(payload.password)
+        user.firebase_uid = uid
+        user.is_verified = email_verified
+    else:
+        user = User(
+            name=payload.name,
+            email=email,
+            phone=payload.phone,
+            password_hash=hash_password(payload.password),
+            role=payload.role,
+            is_verified=email_verified,
+            firebase_uid=uid,
+        )
+        db.add(user)
+        db.flush()
 
     if payload.role == UserRole.DISTRIBUTOR:
-        db.add(
-            Distributor(
-                user_id=user.id,
-                market_id=payload.market_id,
-                stall_number=payload.stall_number,
+        distributor = db.query(Distributor).filter(Distributor.user_id == user.id).first()
+        if distributor:
+            distributor.market_id = payload.market_id
+            distributor.stall_number = payload.stall_number
+        else:
+            db.add(
+                Distributor(
+                    user_id=user.id,
+                    market_id=payload.market_id,
+                    stall_number=payload.stall_number,
+                )
             )
-        )
     elif payload.role == UserRole.DRIVER:
-        db.add(Driver(user_id=user.id))
+        driver = db.query(Driver).filter(Driver.user_id == user.id).first()
+        if not driver:
+            db.add(Driver(user_id=user.id))
 
-    audit_service.record(db, user.id, "user", user.id, "register", payload.role.value)
+    audit_service.record(
+        db, user.id, "user", user.id, "firebase_email_register", payload.role.value
+    )
     db.commit()
     db.refresh(user)
     return serialize_user(user)

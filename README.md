@@ -159,13 +159,28 @@ is documented in [`DEPLOYMENT.md`](DEPLOYMENT.md). Important settings include:
 | `OSRM_BASE_URL` | Optional routing server; falls back to simulated straight-line routing |
 | `OPENROUTER_API_KEY` | Secret OpenRouter key used by the backend chatbot |
 | `OPENROUTER_MODEL` | OpenRouter model ID (default: `openai/gpt-4o-mini`) |
+| `FIREBASE_PROJECT_ID` | Firebase project used to verify Google sign-in on the backend |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Private service-account JSON for backend ID-token verification |
+| `NEXT_PUBLIC_FIREBASE_*` | Firebase web-app configuration used by frontend Google sign-in |
 | `NEXT_PUBLIC_API_BASE_URL` | API base URL used by the browser |
+| `FIREBASE_PROJECT_ID` | Firebase project used to verify Google and email/password ID tokens |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Private service-account JSON for backend ID-token verification |
+| `NEXT_PUBLIC_FIREBASE_*` | Public Firebase web-app configuration used by the frontend |
 
 The floating chatbot is available throughout the app. Add `OPENROUTER_API_KEY`
 to the repository-root `.env` for local development or to the backend hosting
 environment in deployment. Keep it server-side; never use a `NEXT_PUBLIC_`
 variable for this key. Until configured, the chat widget displays a setup
 message.
+
+Google sign-in and email/password registration use Firebase Authentication.
+Enable the relevant providers in Firebase Console and add `localhost` and each
+deployed frontend domain to Authorized domains. Email/password registration
+saves the submitted profile in MongoDB, sends Firebase's native verification
+link, and permits SmartVeg login only after the backend validates Firebase's
+verified-email claim. SMTP and numeric OTPs are not used for registration
+verification. The web-app configuration is public; keep the Firebase
+service-account JSON private on the backend and never commit it.
 
 ---
 
@@ -187,15 +202,15 @@ Password for **all** seeded accounts: `Password123!`
 
 Seeding is idempotent — it exits early if the database already has data.
 
-## Vercel preview and production
+## Deployment
 
-The frontend and FastAPI backend are deployed as separate Vercel projects from
-this repository (`frontend` and `backend` root directories). The backend uses
-Vercel's Python runtime; MongoDB must be a remote Atlas deployment configured
-with `MONGODB_URL` and `MONGODB_DATABASE`. Set the frontend's
-`NEXT_PUBLIC_API_BASE_URL` to the deployed backend URL plus `/api`. See
-[`DEPLOYMENT.md`](DEPLOYMENT.md) for Atlas, Vercel preview, CORS, and storage
-setup. Deployed environments reject localhost database/API defaults.
+Deploy the frontend to Vercel with `frontend` as its root directory, and deploy
+the FastAPI backend as a Render Web Service with `backend` as its root
+directory. The backend requires Python 3.11, remote MongoDB Atlas, and remote
+file storage such as Cloudinary. Set the frontend's
+`NEXT_PUBLIC_API_BASE_URL` to the backend URL plus `/api`. See
+[`DEPLOYMENT.md`](DEPLOYMENT.md) for environment variables, CORS, preview and
+production separation, and deployment verification.
 
 ---
 

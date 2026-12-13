@@ -6,17 +6,6 @@ import { api } from "@/lib/api";
 import { clearTokens, setTokens } from "@/lib/auth";
 import type { TokenPair, User } from "@/types";
 
-interface RegisterPayload {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-  confirm_password: string;
-  role: string;
-  stall_number?: string;
-  market_id?: number;
-}
-
 interface OAuthProfile {
   role?: string;
   phone?: string;
@@ -35,7 +24,8 @@ interface AuthState {
     state: string,
     profile?: OAuthProfile,
   ) => Promise<User>;
-  register: (payload: RegisterPayload) => Promise<User>;
+  loginWithFirebase: (idToken: string, profile?: OAuthProfile) => Promise<User>;
+  completeFirebaseEmailVerification: (idToken: string) => Promise<void>;
   logout: () => void;
   fetchMe: () => Promise<User | null>;
 }
@@ -65,9 +55,24 @@ export const useAuthStore = create<AuthState>((set) => ({
     return user;
   },
 
-  register: async (payload) => {
-    const user = await api.post<User>("/auth/register", payload, { auth: false });
+  loginWithFirebase: async (idToken, profile) => {
+    const tokens = await api.post<TokenPair>(
+      "/auth/firebase/google",
+      { id_token: idToken, ...profile },
+      { auth: false },
+    );
+    setTokens(tokens);
+    const user = await api.get<User>("/auth/me");
+    set({ user, initialized: true });
     return user;
+  },
+
+  completeFirebaseEmailVerification: async (idToken) => {
+    await api.post<{ detail: string }>(
+      "/auth/firebase/email/verify",
+      { id_token: idToken },
+      { auth: false },
+    );
   },
 
   logout: () => {

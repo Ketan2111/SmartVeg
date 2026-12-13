@@ -4,7 +4,6 @@ from app.models.batch import Batch
 from app.models.collection import Collection
 from app.models.distributor import Distributor
 from app.models.driver import Driver
-from app.models.email_verification import EmailVerification
 from app.models.facility import Facility
 from app.models.market import Market
 from app.models.notification import Notification
@@ -21,7 +20,6 @@ MODELS = (
     Collection,
     Distributor,
     Driver,
-    EmailVerification,
     Facility,
     Market,
     Notification,

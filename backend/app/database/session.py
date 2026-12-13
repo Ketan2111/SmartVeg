@@ -27,7 +27,6 @@ _DELETE_RULES = {
         ("distributors", "user_id", "delete"),
         ("drivers", "user_id", "delete"),
         ("notifications", "user_id", "delete"),
-        ("email_verifications", "user_id", "delete"),
         ("audit_logs", "actor_user_id", "null"),
         ("request_status_history", "changed_by_user_id", "null"),
     ),
@@ -289,11 +288,10 @@ class MongoSession:
                 collection.update_many(query, {"$set": {foreign_field: None}})
             else:
                 for document in collection.find(query):
-                    related_id_field = "user_id" if related_collection == "email_verifications" else "id"
                     self._delete_document(
                         related_collection,
-                        related_id_field,
-                        document[related_id_field],
+                        "id",
+                        document["id"],
                     )
         self.db[collection_name].delete_one({id_field: identity})
 
@@ -313,7 +311,6 @@ def ensure_indexes():
         "waste_requests": [("request_number", True), ("distributor_id", False), ("status", False)],
         "batches": [("batch_number", True), ("status", False)],
         "collections": [("request_id", False), ("batch_id", False), ("driver_id", False)],
-        "email_verifications": [("expires_at", False)],
         "notifications": [("user_id", False)],
         "processing_records": [("batch_id", False), ("facility_id", False)],
         "route_assignments": [("vehicle_id", False), ("assigned_date", False)],
@@ -321,7 +318,12 @@ def ensure_indexes():
     for collection_name, fields in indexes.items():
         for field, unique in fields:
             database[collection_name].create_index(field, unique=unique)
-    database["email_verifications"].create_index("user_id", unique=True)
+    if not settings.MONGODB_TEST_MODE:
+        database["users"].create_index(
+            "firebase_uid",
+            unique=True,
+            partialFilterExpression={"firebase_uid": {"$type": "string"}},
+        )
     for collection_name in (
         "audit_logs",
         "batches",
