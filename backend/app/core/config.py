@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_SECRET: str = ""
     GITHUB_REDIRECT_URI: str = "http://localhost:3000/oauth/callback"
 
+    # OpenRouter chat assistant
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MODEL: str = "openai/gpt-4o-mini"
+    OPENROUTER_SITE_URL: str = ""
+    OPENROUTER_APP_NAME: str = "SmartVeg Assistant"
+
     # Email verification
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

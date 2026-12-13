@@ -157,7 +157,15 @@ is documented in [`DEPLOYMENT.md`](DEPLOYMENT.md). Important settings include:
 | `STORAGE_BACKEND` | `local` or `cloudinary` |
 | `AI_MODEL_PATH` / `AI_DEMO_MODE` | Path to a trained model; demo mode when absent |
 | `OSRM_BASE_URL` | Optional routing server; falls back to simulated straight-line routing |
+| `OPENROUTER_API_KEY` | Secret OpenRouter key used by the backend chatbot |
+| `OPENROUTER_MODEL` | OpenRouter model ID (default: `openai/gpt-4o-mini`) |
 | `NEXT_PUBLIC_API_BASE_URL` | API base URL used by the browser |
+
+The floating chatbot is available throughout the app. Add `OPENROUTER_API_KEY`
+to the repository-root `.env` for local development or to the backend hosting
+environment in deployment. Keep it server-side; never use a `NEXT_PUBLIC_`
+variable for this key. Until configured, the chat widget displays a setup
+message.
 
 ---
 

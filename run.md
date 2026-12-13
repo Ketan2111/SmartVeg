@@ -111,6 +111,17 @@ if (-not (Test-Path ..\.env)) { New-Item -Path ..\.env -ItemType File }
 The backend reads settings from this repository-root file. Keep any existing
 settings and add or update only the values you need.
 
+To enable the chatbot, add your OpenRouter settings to that same file:
+
+```text
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=openai/gpt-4o-mini
+```
+
+Keep the API key private and do not add a `NEXT_PUBLIC_` prefix. Restart the
+backend after adding it. The model can be changed to any model ID enabled for
+your OpenRouter account.
+
 The backend uses MongoDB. For a local MongoDB server, start the Compose database
 from the repository root:
 
