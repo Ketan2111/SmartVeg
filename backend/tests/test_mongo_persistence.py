@@ -30,3 +30,45 @@ def test_vehicle_delete_applies_foreign_reference_rules():
         refreshed_driver.vehicle_id = original_vehicle_id
     finally:
         db.close()
+
+
+def test_select_query_accepts_pymongo_database_without_truth_testing(monkeypatch):
+    from pymongo import MongoClient
+
+    from app.database import session
+
+    client = MongoClient(connect=False)
+    try:
+        mongo_database = client.get_database("truthiness-test")
+
+        class FakeQuery:
+            def __init__(self, model, db):
+                assert db is mongo_database
+
+            def filter(self, *expressions):
+                return self
+
+            def all(self):
+                return []
+
+        monkeypatch.setattr(session, "MongoQuery", FakeQuery)
+        field = session.MongoField("id")
+        field.model = object
+
+        assert session.SelectQuery(field).values(mongo_database) == []
+    finally:
+        client.close()
+
+
+def test_mongo_session_accepts_pymongo_database_without_truth_testing():
+    from pymongo import MongoClient
+
+    from app.database.session import MongoSession
+
+    client = MongoClient(connect=False)
+    try:
+        mongo_database = client.get_database("truthiness-test")
+
+        assert MongoSession(mongo_database).db is mongo_database
+    finally:
+        client.close()

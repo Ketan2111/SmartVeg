@@ -137,7 +137,9 @@ class SelectQuery:
         return self
 
     def values(self, db=None):
-        query = self.model and MongoQuery(self.model, db or database)
+        query = self.model and MongoQuery(
+            self.model, database if db is None else db
+        )
         if query is None:
             return []
         query.filter(*self.filters)
@@ -221,7 +223,7 @@ class MongoQuery:
 
 class MongoSession:
     def __init__(self, db=None):
-        self.db = db or database
+        self.db = database if db is None else db
 
     def query(self, model):
         return MongoQuery(model, self.db)
